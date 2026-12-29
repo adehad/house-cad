@@ -1,0 +1,73 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { chromium, type Browser, type Page } from "playwright";
+import { ROOF, ROOMS } from "../../src/plan.ts";
+
+const PORT = process.env.PORT ?? "4199";
+const URL = `http://localhost:${PORT}/`;
+let browser: Browser;
+let server: Bun.Subprocess;
+
+beforeAll(async () => {
+  server = Bun.spawn(["bun", "scripts/serve.ts", "dist"], { env: { ...process.env, PORT }, stdout: "pipe" });
+  await (server.stdout as ReadableStream).getReader().read();
+  browser = await chromium.launch({
+    channel: "chrome",
+    args: [
+      "--ignore-gpu-blocklist",
+      "--enable-unsafe-swiftshader",
+      ...(process.env.BROWSER_ARGS?.split(" ") ?? []),
+    ],
+  });
+});
+afterAll(async () => {
+  await browser?.close();
+  server?.kill();
+});
+
+const drawn = (page: Page) => page.waitForSelector("canvas[data-ready]", { timeout: 25_000 });
+
+async function open() {
+  const page = await (
+    await browser.newContext({ reducedMotion: "reduce", viewport: { width: 480, height: 360 } })
+  ).newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(URL);
+  await drawn(page);
+  return { page, errors };
+}
+
+const enter = async (page: Page, room: string) => {
+  await page.click("[popovertarget=rooms]");
+  await page.getByRole("button", { name: room, exact: true }).first().click();
+};
+
+test("the room list opens every room and nothing throws", async () => {
+  const { page, errors } = await open();
+  for (const room of ROOMS) {
+    await enter(page, room.name);
+    await page.waitForFunction(
+      (name) => document.getElementById("place")!.textContent!.startsWith(name),
+      room.name,
+    );
+  }
+  expect(errors).toEqual([]);
+}, 60_000);
+
+test("a wheelchair user takes the lift to the roof", async () => {
+  const { page } = await open();
+  await page.click("[data-mode=wheelchair]");
+  await enter(page, "Men's entrance");
+  await page.click("[data-level=roof]");
+  await page.waitForSelector('[data-level=roof][aria-pressed="true"]');
+  const height = await page.$eval("#view", (c) => Number((c as HTMLElement).dataset["at"]!.split(",")[2]));
+  expect(height).toBe(ROOF);
+}, 60_000);
+
+test("the site loads again with the network off", async () => {
+  const { page } = await open();
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.context().setOffline(true);
+  await page.reload();
+  await drawn(page);
+}, 60_000);
