@@ -1,0 +1,23 @@
+{
+  "name": "house-cad",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot scripts/serve.ts",
+    "build": "bun scripts/build.ts",
+    "preview": "bun scripts/serve.ts dist",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test tests/unit",
+    "test:browser": "bun test tests/browser"
+  },
+  "dependencies": {
+    "lucide": "^1.96.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/three": "^0.188.0",
+    "playwright": "^1.66.1",
+    "typescript": "^7.1.2"
+  }
+}

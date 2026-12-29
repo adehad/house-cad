@@ -1,0 +1,6 @@
+[lint]
+ignorePatterns = ["dist/", "docs/"]
+
+[fmt]
+printWidth = 110
+ignorePatterns = ["dist/", "docs/"]
