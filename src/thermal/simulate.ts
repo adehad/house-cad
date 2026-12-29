@@ -1,0 +1,427 @@
+import type { Side } from "../plan.ts";
+import { CEILING, ROOF, STOREY } from "../plan.ts";
+import { sunAt } from "../sun.ts";
+import {
+  AIR_HEAT,
+  OUTSIDE,
+  airDensity,
+  floorExchange,
+  solveAir,
+  windCoefficient,
+  type AirLink,
+  type Extract,
+} from "./airflow.ts";
+import {
+  BEARING,
+  COOLED,
+  GAPS,
+  LAYERS,
+  NEIGHBOUR_TOP,
+  PASSAGE,
+  PROPORTION,
+  SURFACES,
+  ZONES,
+  flanked,
+  type Gap,
+} from "./building.ts";
+import { Slab } from "./conduction.ts";
+import { HEAT_SOURCES, HOOD_HOURS, isOn, type HeatSource } from "./heat.ts";
+import { solve } from "./linear.ts";
+import { DAY_OF_YEAR, STATIONS, atHour, type Season } from "./weather.ts";
+
+export type Windows = "open" | "night" | "shut";
+export type Case = {
+  station: string;
+  season: Season;
+  windows: Windows;
+  cooling: boolean;
+  road: Side;
+  neighbours: boolean;
+  sources: HeatSource[];
+};
+
+export const COOL_TO = 26;
+/** Hours when windows are open in the night setting. */
+export const NIGHT_AIR: [number, number] = [19, 7];
+export const STEPS = 96;
+
+const STEP = 86400 / STEPS;
+const COOLING_LIMIT = 3500;
+/** Heat moved per unit of electricity by a split unit. */
+const COOLING_RATIO = 3;
+/** Furniture and the thin top layer of finishes follow the air closely, so they count as extra air. */
+const AIR_STORE = 5;
+const FILM_IN = 7.7;
+const FILM_OUT = 15;
+const FILM_UNDER = 10;
+const SOAK = { wall: 0.6, roof: 0.35 };
+const GLASS_LOSS = 5;
+/** Share of the sun on a window that gets past the lattice and louvres. */
+const SUN_THROUGH = { open: 0.35, shut: 0.15 };
+/** Share of the hole that air can use when it is open. */
+const CLEAR: Record<Gap["kind"], number> = {
+  window: 0.45,
+  vent: 0.5,
+  "inner-window": 0.7,
+  door: 1,
+  split: 1,
+  fold: 0.85,
+  floor: 0.5,
+};
+const CRACK = 0.01;
+const DOOR_GAP = 0.02;
+const EXTRACT = 0.018;
+const HOOD = 0.12;
+/** Airport wind, measured at 10 m in the open, brought to the height of a flat in a built-up area. */
+const windAt = (speed: number, z: number) => speed * (270 / 10) ** 0.14 * (z / 370) ** 0.22;
+/** Wind speed left in the passage between two houses. */
+const PASSAGE_WIND = 0.5;
+const ROOF_SUCTION = -0.3;
+const GROUND_REFLECTS = 0.3;
+const BOLTZMANN = 5.67e-8;
+
+/** Heat reaching a room's air, in W. */
+export type Gains = { sun: number; things: number; structure: number; air: number; cooling: number };
+
+export type Flow = { gap: Gap; upper: boolean; from: number; to: number; kg: number; speed: number };
+
+export type Result = {
+  /** Air temperature for every step and room, room index first within a step. */
+  air: Float32Array;
+  outside: Float32Array;
+  gains: Gains[][];
+  flows: Flow[][];
+  /** Electricity for cooling over the day, kWh. */
+  electricity: number;
+  /** Heat gained by the whole building over the day as a share of all heat that moved. Near 0 when settled. */
+  drift: number;
+  days: number;
+};
+
+const RAD = Math.PI / 180;
+
+/** Sun and sky on every outside face, W/m2, for one step. */
+function sunlight(c: Case, hour: number) {
+  const day = STATIONS.find((s) => s.id === c.station)!.seasons[c.season];
+  const sun = sunAt(DAY_OF_YEAR[c.season], hour);
+  const up = Math.sin(sun.elevation * RAD);
+  const beam = up > 0.02 ? atHour(day.beam, hour) : 0;
+  const diffuse = atHour(day.diffuse, hour);
+  const level = beam * Math.max(0, up) + diffuse;
+  const air = atHour(day.air, hour);
+  const skyDeficit = atHour(day.infrared, hour) - BOLTZMANN * (air + 273.15) ** 4;
+  const close = flanked(c.road, c.neighbours);
+
+  return (face: Gap["face"], z: number) => {
+    if (face === "under" || face === undefined) return { sun: 0, sky: 0 };
+    if (face === "roof") return { sun: level, sky: 0.9 * skyDeficit };
+    const across = Math.cos((sun.azimuth - BEARING[face]) * RAD) * Math.cos(sun.elevation * RAD);
+    let lit = across > 0 ? 1 : 0;
+    let seesSky = 0.5;
+    if (close.includes(face)) {
+      const shadow = across > 0.01 ? NEIGHBOUR_TOP - (PASSAGE * up) / across : NEIGHBOUR_TOP;
+      lit *= Math.min(1, Math.max(0, (z + STOREY - shadow) / STOREY));
+      const rise = Math.max(0, NEIGHBOUR_TOP - z - CEILING / 2);
+      seesSky = (1 - rise / Math.hypot(rise, PASSAGE)) / 2;
+    }
+    return {
+      sun: beam * Math.max(0, across) * lit + diffuse * seesSky + level * GROUND_REFLECTS * seesSky,
+      sky: 0.9 * seesSky * skyDeficit,
+    };
+  };
+}
+
+function isOpen(c: Case, gap: Gap, hour: number): boolean {
+  if (gap.kind === "floor" || gap.kind === "vent") return true;
+  if (gap.kind === "door") return false;
+  const cooled = (i: number) => i !== OUTSIDE && COOLED.includes(ZONES[i]!.room);
+  if (c.cooling && (cooled(gap.a) || cooled(gap.b))) return false;
+  if (gap.kind !== "window" || c.windows === "open") return true;
+  return c.windows === "night" && (hour >= NIGHT_AIR[0] || hour < NIGHT_AIR[1]);
+}
+
+/** Tall holes become two links, one above the other, so warm air can leave above cool air coming in. */
+const PARTS = GAPS.flatMap((gap, i) => {
+  if (gap.kind === "floor") return [{ gap: i, share: 1, z: (gap.bottom + gap.top) / 2, upper: false }];
+  // The lower half of a Dutch door stays shut.
+  const bottom = gap.kind === "split" ? gap.bottom + 1.05 : gap.bottom;
+  const tall = gap.top - bottom;
+  const share = tall / (gap.top - gap.bottom) / 2;
+  return [
+    { gap: i, share, z: bottom + tall / 4, upper: false },
+    { gap: i, share, z: bottom + (3 * tall) / 4, upper: true },
+  ];
+});
+
+/** Solves a case to the end. */
+export function simulate(c: Case): Result {
+  const days = simulateDays(c);
+  for (;;) {
+    const step = days.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** Repeats one day until it settles. It pauses after each day so a page can draw in between. */
+export function* simulateDays(c: Case): Generator<void, Result> {
+  const weather = STATIONS.find((s) => s.id === c.station)!.seasons[c.season];
+  const n = ZONES.length;
+  const close = flanked(c.road, c.neighbours);
+  const start = weather.air.reduce((s, v) => s + v, 0) / 24;
+  const slabs = SURFACES.map((s) => {
+    const far = s.b === OUTSIDE ? (s.face === "under" ? FILM_UNDER : FILM_OUT) : FILM_IN;
+    return new Slab(s.layers, FILM_IN, far, STEP, start);
+  });
+  const floors = ZONES.map((_, i) => SURFACES.findIndex((s) => s.a === i && s.layers === LAYERS.floor));
+  const store = ZONES.map((z) => (z.volume * 1.15 * AIR_HEAT * AIR_STORE) / STEP);
+  const rejects = ZONES.map((z) => c.cooling && COOLED.includes(z.room));
+
+  // Everything set by the clock and the weather repeats each day.
+  const times = Array.from({ length: STEPS }, (_, k) => {
+    const hour = ((k + 0.5) * 24) / STEPS;
+    const light = sunlight(c, hour);
+    const outside = atHour(weather.air, hour);
+    const bearing = Math.atan2(atHour(weather.fromEast, hour), atHour(weather.fromNorth, hour)) / RAD;
+    const met = atHour(weather.wind, hour);
+    const rho = airDensity(outside);
+    const wind = (gap: Gap) => {
+      if (gap.b !== OUTSIDE || gap.face === "under") return 0;
+      if (gap.face === "roof") return 0.5 * rho * ROOF_SUCTION * windAt(met, ROOF) ** 2;
+      const face = gap.face as Side;
+      const speed = windAt(met, (gap.bottom + gap.top) / 2) * (close.includes(face) ? PASSAGE_WIND : 1);
+      return 0.5 * rho * windCoefficient(bearing - BEARING[face], PROPORTION[face]) * speed ** 2;
+    };
+    const links: AirLink[] = PARTS.map((p) => {
+      const gap = GAPS[p.gap]!;
+      const shut = gap.kind === "door" ? DOOR_GAP : CRACK;
+      const area = isOpen(c, gap, hour) ? gap.area * p.share * CLEAR[gap.kind] : shut / 2;
+      return { a: gap.a, b: gap.b, area, z: p.z, wind: wind(gap) };
+    });
+    const extracts: Extract[] = ZONES.flatMap((z, i) => {
+      if (z.kind === "wet") return [{ from: i, flow: EXTRACT }];
+      return z.kind === "kitchen" && isOn(HOOD_HOURS, hour) ? [{ from: i, flow: HOOD }] : [];
+    });
+    const things = new Float64Array(n);
+    for (const s of c.sources)
+      if (isOn(s, hour)) ZONES.forEach((z, i) => z.room === s.room && (things[i]! += s.watts));
+    const sun = new Float64Array(n);
+    const glass = new Float64Array(n);
+    for (const gap of GAPS) {
+      if (gap.b !== OUTSIDE || gap.kind === "floor") continue;
+      const through = SUN_THROUGH[isOpen(c, gap, hour) ? "open" : "shut"];
+      sun[gap.a]! += gap.area * through * light(gap.face, gap.bottom).sun;
+      if (!isOpen(c, gap, hour)) glass[gap.a]! += gap.area * GLASS_LOSS;
+    }
+    const outerSun = SURFACES.map((s) => {
+      if (s.b !== OUTSIDE) return 0;
+      const l = light(s.face, s.z);
+      return l.sun * (s.face === "roof" ? SOAK.roof : SOAK.wall) + l.sky;
+    });
+    return { outside, links, extracts, things, sun, glass, outerSun };
+  });
+
+  let air: Float64Array = new Float64Array(n).fill(start);
+  const pressures = new Float64Array(n);
+  let flow: Float64Array | undefined;
+  let exchange: Float64Array = new Float64Array(PARTS.length);
+
+  const result: Result = {
+    air: new Float32Array(STEPS * n),
+    outside: Float32Array.from(times, (t) => t.outside),
+    gains: [],
+    flows: [],
+    electricity: 0,
+    drift: 0,
+    days: 0,
+  };
+
+  for (let day = 1; day <= 60; day++) {
+    let change = 0;
+    let gained = 0;
+    let moved = 0;
+    result.gains = [];
+    result.flows = [];
+    result.electricity = 0;
+
+    times.forEach((t, k) => {
+      const fresh = solveAir(t.links, air, t.outside, t.extracts, pressures);
+      const freshExchange = Float64Array.from(t.links, (l, i) => {
+        if (GAPS[PARTS[i]!.gap]!.kind !== "floor") return 0;
+        const ta = air[l.a]!;
+        const tb = l.b === OUTSIDE ? t.outside : air[l.b]!;
+        const under = GAPS[PARTS[i]!.gap]!.face === "under";
+        return Math.max(0, floorExchange(l.area, under ? tb : ta, under ? ta : tb) - Math.abs(fresh[i]!));
+      });
+      // Averaging with the last step stops warm and cool air trading places every step.
+      flow = flow ? fresh.map((v, i) => (v + flow![i]!) / 2) : fresh;
+      exchange = exchange.map((v, i) => (v + freshExchange[i]!) / 2);
+
+      const m = new Float64Array(n * n);
+      const rhs = new Float64Array(n);
+      const intake = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        m[i * n + i]! += store[i]! + t.glass[i]!;
+        rhs[i]! += store[i]! * air[i]! + t.glass[i]! * t.outside + t.things[i]!;
+      }
+      const pour = (from: number, to: number, kg: number) => {
+        if (to === OUTSIDE || kg <= 0) return;
+        const c = kg * AIR_HEAT;
+        m[to * n + to]! += c;
+        if (from === OUTSIDE) {
+          rhs[to]! += c * t.outside;
+          intake[to]! += kg;
+        } else m[to * n + from]! -= c;
+      };
+      t.links.forEach((l, i) => {
+        pour(l.a, l.b, Math.max(0, flow![i]!) + exchange[i]!);
+        pour(l.b, l.a, Math.max(0, -flow![i]!) + exchange[i]!);
+      });
+
+      const steps = SURFACES.map((s, i) => {
+        const slab = slabs[i]!;
+        const onFloor = floors[s.a] === i ? t.sun[s.a]! / s.area : 0;
+        const ready = slab.prepare(onFloor, t.outerSun[i]!);
+        const la = slab.linkA * s.area;
+        const lb = slab.linkB * s.area;
+        const direct = onFloor * (1 - slab.keepA) * s.area;
+        m[s.a * n + s.a]! += la * (1 - ready.first.a);
+        rhs[s.a]! += la * ready.first.base + direct;
+        if (s.b === OUTSIDE) rhs[s.a]! += la * ready.first.b * t.outside;
+        else {
+          m[s.a * n + s.b]! -= la * ready.first.b;
+          m[s.b * n + s.b]! += lb * (1 - ready.last.b);
+          m[s.b * n + s.a]! -= lb * ready.last.a;
+          rhs[s.b]! += lb * ready.last.base;
+        }
+        return { ready, la, lb, direct };
+      });
+
+      const { next, cooling } = withCooling(m, rhs, rejects, n);
+      const structure = new Float64Array(n);
+      SURFACES.forEach((s, i) => {
+        const { ready, la, lb, direct } = steps[i]!;
+        const ta = next[s.a]!;
+        const tb = s.b === OUTSIDE ? t.outside : next[s.b]!;
+        structure[s.a]! += la * (ready.first.base + ready.first.a * ta + ready.first.b * tb - ta) + direct;
+        const outward = lb * (ready.last.base + ready.last.a * ta + ready.last.b * tb - tb);
+        if (s.b === OUTSIDE) {
+          const taken = t.outerSun[i]! * s.area * slabs[i]!.keepB - outward;
+          gained += taken;
+          moved += Math.abs(taken);
+        } else structure[s.b]! += outward;
+        slabs[i]!.finish(ta, tb);
+      });
+      const gains = ZONES.map((_, i): Gains => {
+        const sun = t.sun[i]!;
+        const glass = t.glass[i]! * (t.outside - next[i]!);
+        const held = structure[i]! - sun + glass;
+        const stored = store[i]! * (next[i]! - air[i]!);
+        const things = t.things[i]!;
+        return {
+          sun,
+          things,
+          structure: held,
+          cooling: cooling[i]!,
+          air: stored - sun - things - held - cooling[i]!,
+        };
+      });
+      ZONES.forEach((_, i) => {
+        const g = gains[i]!;
+        const inside = g.sun + g.things + g.cooling + t.glass[i]! * (t.outside - next[i]!);
+        gained += inside;
+        moved += g.sun + g.things - g.cooling;
+        result.electricity -= (g.cooling * STEP) / 3.6e6 / COOLING_RATIO;
+      });
+      const leaving = outflow(t.links, flow!, exchange, t.extracts, next, t.outside);
+      gained -= leaving;
+
+      for (let i = 0; i < n; i++) {
+        change = Math.max(change, Math.abs(next[i]! - result.air[k * n + i]!));
+        result.air[k * n + i] = next[i]!;
+      }
+      result.gains.push(gains);
+      result.flows.push(
+        PARTS.map((p, i): Flow => {
+          const l = t.links[i]!;
+          const kg = flow![i]!;
+          const [from, to] = kg >= 0 ? [l.a, l.b] : [l.b, l.a];
+          return {
+            gap: GAPS[p.gap]!,
+            upper: p.upper,
+            from,
+            to,
+            kg: Math.abs(kg),
+            speed: Math.abs(kg) / airDensity(t.outside) / l.area,
+          };
+        }),
+      );
+      air = next;
+    });
+    result.drift = gained / moved;
+    result.days = day;
+    if (change < 0.01) return result;
+    yield;
+  }
+  throw new Error("The temperatures did not settle into a repeating day");
+}
+
+/** Heat carried out of the building by air, less heat carried in, W above 0 C. */
+function outflow(
+  links: AirLink[],
+  flow: Float64Array,
+  exchange: Float64Array,
+  extracts: Extract[],
+  air: Float64Array,
+  outside: number,
+) {
+  let watts = 0;
+  links.forEach((l, i) => {
+    if (l.b !== OUTSIDE) return;
+    const out = Math.max(0, flow[i]!) + exchange[i]!;
+    const into = Math.max(0, -flow[i]!) + exchange[i]!;
+    watts += AIR_HEAT * (out * air[l.a]! - into * outside);
+  });
+  for (const e of extracts) watts += AIR_HEAT * e.flow * air[e.from]!;
+  return watts;
+}
+
+/** Finds the air temperatures, holding cooled rooms at the set temperature up to what a unit can do. */
+function withCooling(m: Float64Array, rhs: Float64Array, cooled: boolean[], n: number) {
+  const mode: ("off" | "hold" | "full")[] = cooled.map(() => "off");
+  const cooling = new Float64Array(n);
+  for (let round = 0; ; round++) {
+    const a = m.slice();
+    const b = rhs.slice();
+    mode.forEach((s, i) => {
+      if (s === "full") b[i]! -= COOLING_LIMIT;
+      if (s !== "hold") return;
+      a.fill(0, i * n, i * n + n);
+      a[i * n + i] = 1;
+      b[i] = COOL_TO;
+    });
+    const next = solve(a, b, n);
+    let settled = true;
+    mode.forEach((s, i) => {
+      if (!cooled[i]) return;
+      let need = -rhs[i]!;
+      for (let j = 0; j < n; j++) need += m[i * n + j]! * next[j]!;
+      cooling[i] = s === "off" ? 0 : need;
+      if (s === "off" && next[i]! > COOL_TO + 1e-6) mode[i] = "hold";
+      else if (s === "hold" && need > 1e-6) mode[i] = "off";
+      else if (s === "hold" && need < -COOLING_LIMIT - 1e-6) mode[i] = "full";
+      else return;
+      settled = false;
+    });
+    if (settled || round > 12) return { next, cooling };
+  }
+}
+
+export const DEFAULT_CASE: Case = {
+  station: "seiyun",
+  season: "spring",
+  windows: "open",
+  cooling: false,
+  road: "D",
+  neighbours: true,
+  sources: HEAT_SOURCES,
+};

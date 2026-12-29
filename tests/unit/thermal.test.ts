@@ -1,0 +1,127 @@
+import { expect, test } from "bun:test";
+import {
+  GRAVITY,
+  OUTSIDE,
+  airDensity,
+  solveAir,
+  windCoefficient,
+  type AirLink,
+} from "../../src/thermal/airflow.ts";
+import { GAPS, LAYERS, SURFACES, ZONES, zoneOf } from "../../src/thermal/building.ts";
+import { Slab } from "../../src/thermal/conduction.ts";
+import { DEFAULT_CASE, STEPS, simulate, type Case } from "../../src/thermal/simulate.ts";
+import { DEPTH, WIDTH } from "../../src/plan.ts";
+import { sunAt } from "../../src/sun.ts";
+import { DAY_OF_YEAR, STATIONS } from "../../src/thermal/weather.ts";
+
+const run = (change: Partial<Case> = {}) => simulate({ ...DEFAULT_CASE, season: "summer", ...change });
+const peak = (r: ReturnType<typeof run>, zone: number) =>
+  Math.max(...Array.from({ length: STEPS }, (_, k) => r.air[k * ZONES.length + zone]!));
+
+test("a wall between steady temperatures passes heat at its U value", () => {
+  const layer = { thickness: 0.35, conductivity: 0.8, density: 1800, heat: 900 };
+  const wall = new Slab([layer], 7.7, 15, 3600, 20);
+  for (let i = 0; i < 2000; i++) {
+    wall.prepare(0, 0);
+    wall.finish(20, 40);
+  }
+  const heat = (20 - wall.cells[0]!) * wall.linkA;
+  expect(-heat).toBeCloseTo(20 / (1 / 7.7 + 0.35 / 0.8 + 1 / 15), 3);
+});
+
+test("a daily temperature wave fades with depth as theory says", () => {
+  const layer = { thickness: 2, conductivity: 0.8, density: 1800, heat: 900 };
+  const wall = new Slab([layer], 15, 7.7, 600, 0);
+  const swing = [0, 0];
+  for (let i = 0; i < 144 * 30; i++) {
+    wall.prepare(0, 0);
+    wall.finish(10 * Math.sin((2 * Math.PI * i) / 144), 0);
+    if (i > 144 * 29) [2, 7].forEach((c, j) => (swing[j] = Math.max(swing[j]!, wall.cells[c]!)));
+  }
+  const depth = Math.sqrt((0.8 / (1800 * 900)) * (86400 / Math.PI));
+  expect(swing[1]! / swing[0]!).toBeCloseTo(Math.exp(-0.2 / depth), 2);
+});
+
+test("warm air rises through two openings at the textbook rate", () => {
+  const area = 0.5;
+  const links: AirLink[] = [1, 4].map((z) => ({ a: 0, b: OUTSIDE, area, z, wind: 0 }));
+  const flows = solveAir(links, [30], 20, [], new Float64Array(1));
+  const inside = airDensity(30);
+  const outside = airDensity(20);
+  const drop = (outside - inside) * GRAVITY * 3;
+  const mass = 0.6 * area * Math.sqrt((2 * drop) / (1 / outside + 1 / inside));
+  expect(-flows[0]!).toBeCloseTo(mass, 3);
+  expect(flows[1]!).toBeCloseTo(mass, 3);
+});
+
+test("wind pushes on the wall it meets and pulls on the others", () => {
+  expect(windCoefficient(0, 1)).toBeCloseTo(0.6, 1);
+  expect(windCoefficient(180, 1)).toBeLessThan(-0.2);
+  expect(windCoefficient(90, 1)).toBeLessThan(-0.2);
+  expect(windCoefficient(-40, 1.4)).toBeCloseTo(windCoefficient(40, 1.4), 9);
+});
+
+test("the thermal model covers the whole plan", () => {
+  const sum = (face: string) => SURFACES.filter((s) => s.face === face).reduce((t, s) => t + s.area, 0);
+  const holes = (face: string) => GAPS.filter((g) => g.face === face).reduce((t, g) => t + g.area, 0);
+  for (const [face, width] of [
+    ["A", DEPTH],
+    ["B", WIDTH],
+    ["C", DEPTH],
+    ["D", WIDTH],
+  ] as const)
+    expect(sum(face) + holes(face)).toBeCloseTo(2 * width * 3.1, 6);
+  expect(ZONES.reduce((t, z) => t + z.area, 0)).toBeCloseTo(2 * WIDTH * DEPTH, 6);
+  expect(SURFACES.every((s) => s.area > 0)).toBe(true);
+  expect(SURFACES.filter((s) => s.layers === LAYERS.floor)).toHaveLength(ZONES.length);
+});
+
+test("weather hours line up with the sun", () => {
+  for (const s of STATIONS)
+    for (const season of ["summer", "spring", "winter"] as const) {
+      const { beam } = s.seasons[season];
+      const lit = (h: number) => beam[h]! > 20;
+      const middle = beam.reduce((t, v, h) => t + v * (h + 0.5), 0) / beam.reduce((t, v) => t + v, 0);
+      expect(Math.abs(middle - 12)).toBeLessThan(0.1);
+      for (let h = 0; h < 24; h++)
+        if (lit(h)) expect(sunAt(DAY_OF_YEAR[season], h + 0.5).elevation).toBeGreaterThan(-4);
+    }
+});
+
+test("heat and air balance over a repeating day", () => {
+  for (const c of [{}, { windows: "night" }, { cooling: true }] as Partial<Case>[]) {
+    const r = run(c);
+    expect(Math.abs(r.drift)).toBeLessThan(0.01);
+    for (const flows of r.flows) {
+      const net = new Float64Array(ZONES.length);
+      for (const f of flows) {
+        if (f.from !== OUTSIDE) net[f.from]! -= f.kg;
+        if (f.to !== OUTSIDE) net[f.to]! += f.kg;
+      }
+      // Bathroom fans and the kitchen hood take the rest.
+      net.forEach((v, i) =>
+        expect(v).toBeGreaterThan(ZONES[i]!.kind === "wet" || ZONES[i]!.kind === "kitchen" ? -1 : -1e-6),
+      );
+    }
+  }
+}, 30_000);
+
+test("changes to the house push temperatures the right way", () => {
+  const bed = zoneOf(1, "bed1");
+  const plain = run();
+  const heater = {
+    id: "heater",
+    room: "bed1",
+    name: "Heater",
+    icon: "plus" as const,
+    watts: 1000,
+    hours: [[0, 24]] as [number, number][],
+  };
+  expect(peak(run({ sources: [...DEFAULT_CASE.sources, heater] }), bed)).toBeGreaterThan(
+    peak(plain, bed) + 0.3,
+  );
+  expect(peak(run({ neighbours: false }), bed)).toBeGreaterThan(peak(plain, bed));
+  const cooled = run({ cooling: true });
+  expect(peak(cooled, bed)).toBeLessThan(26.1);
+  expect(cooled.electricity).toBeGreaterThan(0);
+}, 30_000);
