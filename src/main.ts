@@ -1,0 +1,286 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { bestView } from "./audit.ts";
+import { WalkInput, stride } from "./controls.ts";
+import { fillIcons, icon, roomIcon, type IconName } from "./icons.ts";
+import {
+  LEVELS,
+  WALKER,
+  WHEELCHAIR,
+  buildWorld,
+  coreAt,
+  move,
+  type Body,
+  type LevelId,
+  type Mover,
+  type World,
+} from "./nav.ts";
+import { DEPTH, FLATS, ROOF, ROOMS, SLAB, WIDTH, contains, groundLevel, roomAt } from "./plan.ts";
+import { HouseScene, type RoadSide } from "./render/scene.ts";
+import { sunAt } from "./sun.ts";
+
+type Mode = "walk" | "wheelchair" | "overview";
+
+const SPEED = { walk: 1.9, wheelchair: 1.4 };
+const EYE = { walk: 1.62, wheelchair: 1.2 };
+const TURN_RATE = 1.9;
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>("view");
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+async function start() {
+  const camera = new THREE.PerspectiveCamera(68, 1, 0.06, 5000);
+  const house = await HouseScene.create(canvas, camera);
+  const orbit = new OrbitControls(camera, canvas);
+  orbit.enabled = false;
+  orbit.maxPolarAngle = 1.52;
+  orbit.minDistance = 6;
+  orbit.maxDistance = 120;
+
+  let mode: Mode = "walk";
+  let road: RoadSide = "D";
+  let world: World = buildWorld(road);
+  let me: Mover = { x: 7.4, y: DEPTH + 12.5, z: 0 };
+  let cut: LevelId = "roof";
+  let dirty = true;
+  const redraw = () => (dirty = true);
+  const input = new WalkInput(canvas, $("stick"), redraw);
+  input.look = { yaw: -0.05, pitch: 0.16 };
+  const body = (): Body => (mode === "wheelchair" ? WHEELCHAIR : WALKER);
+  const levelOf = (z: number): LevelId =>
+    z >= ROOF - 0.2 ? "roof" : z >= FLATS[1] - 0.2 ? "flat2" : z >= FLATS[0] - 0.2 ? "flat1" : "ground";
+
+  function describe() {
+    const inside = contains({ x: 0, y: 0, w: WIDTH, d: DEPTH }, me.x, me.y);
+    const level = LEVELS.find((l) => l.id === levelOf(me.z))!;
+    if (mode === "overview") return "Overview";
+    if (!inside) return "Street";
+    if (level.id === "ground" || level.id === "roof")
+      return coreAt("whole", me.x, me.y)?.name ?? (level.id === "roof" ? "Roof" : "Ground floor garden");
+    return `${roomAt(me.x, me.y)?.name ?? ""}, ${level.name}`;
+  }
+
+  let floorsFor = "";
+  function refreshPanels() {
+    const place = describe();
+    if ($("place").textContent !== place) $("place").textContent = place;
+    const lift = mode !== "overview" && (coreAt("lift", me.x, me.y) ?? coreAt("lobby", me.x, me.y));
+    const current = mode === "overview" ? cut : levelOf(me.z);
+    const key = `${mode === "overview"}|${lift ? lift.id : ""}|${current}`;
+    if (key === floorsFor) return;
+    floorsFor = key;
+    $("floors").hidden = mode !== "overview" && !lift;
+    $("floors-label").replaceChildren(
+      icon(mode === "overview" ? "layers" : "lift"),
+      mode === "overview" ? "Show up to" : "Lift to",
+    );
+    for (const b of document.querySelectorAll<HTMLButtonElement>("[data-level]"))
+      b.setAttribute("aria-pressed", String(b.dataset["level"] === current));
+  }
+
+  async function travel(change: () => void) {
+    $("shade").classList.add("on");
+    if (!still.matches) await new Promise((r) => setTimeout(r, 260));
+    change();
+    redraw();
+    $("shade").classList.remove("on");
+  }
+
+  function stand(level: LevelId, x: number, y: number) {
+    me = { x, y, z: level === "ground" ? groundLevel(x, y) : LEVELS.find((l) => l.id === level)!.z };
+  }
+
+  for (const l of LEVELS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = l.name;
+    b.dataset["level"] = l.id;
+    b.addEventListener("click", () => {
+      if (mode === "overview") {
+        cut = l.id;
+        house.showUpTo(cut);
+        redraw();
+      } else
+        travel(() => stand(l.id, me.x, me.y)).then(() => {
+          input.release();
+          canvas.focus();
+        });
+    });
+    $("floor-buttons").append(b);
+  }
+
+  function setMode(next: Mode) {
+    if (next === mode) return;
+    const from = mode;
+    mode = next;
+    for (const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))
+      b.setAttribute("aria-pressed", String(b.dataset["mode"] === mode));
+    input.enabled = mode !== "overview";
+    orbit.enabled = mode === "overview";
+    input.release();
+    if (mode === "overview") {
+      $("hint").hidden = true;
+      house.showUpTo(cut);
+      orbit.target.set(WIDTH / 2, 5.5, DEPTH / 2);
+      camera.position.set(WIDTH / 2 + 17, 21, DEPTH + 19);
+      camera.fov = 45;
+    } else {
+      house.showUpTo("roof");
+      camera.fov = 68;
+      if (from === "overview" || mode === "wheelchair") settle();
+    }
+    camera.updateProjectionMatrix();
+    redraw();
+  }
+
+  /** Puts a wheelchair on level floor if the walker stopped on a stair or in a gap too narrow for it. */
+  function settle() {
+    const moved = move(world, body(), me, 0.001, 0);
+    if (moved !== me) return void (me = moved);
+    const level = levelOf(me.z);
+    if (level === "ground" || level === "roof") return stand(level, 6.9, level === "roof" ? 13.4 : 13.6);
+    goTo(level, coreAt("whole", me.x, me.y)?.id ?? roomAt(me.x, me.y)?.id ?? "garden");
+  }
+
+  function goTo(level: LevelId, room: string) {
+    const view = bestView(room);
+    stand(level, view.x, view.y);
+    input.look = { yaw: Math.atan2(view.x - view.toX, view.y - view.toY), pitch: -0.16 };
+  }
+
+  const jump = (label: string, name: IconName, go: () => void) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.append(icon(name), label);
+    b.addEventListener("click", () => {
+      $("rooms").hidePopover();
+      $("hint").hidden = true;
+      if (mode === "overview") setMode("walk");
+      travel(go).then(() => canvas.focus());
+    });
+    return b;
+  };
+  for (const level of ["flat1", "flat2"] as const) {
+    const column = document.createElement("div");
+    const title = document.createElement("h2");
+    title.textContent = LEVELS.find((l) => l.id === level)!.name;
+    column.append(title, ...ROOMS.map((r) => jump(r.name, roomIcon(r.id), () => goTo(level, r.id))));
+    $("rooms").append(column);
+  }
+  $("rooms").append(
+    jump("Ground floor garden", "trees", () => {
+      stand("ground", 7.2, 14.6);
+      input.look = { yaw: 0, pitch: -0.05 };
+    }),
+    jump("Roof", "house", () => {
+      stand("roof", 8.4, 16.8);
+      input.look = { yaw: 0.35, pitch: 0 };
+    }),
+  );
+
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))
+    b.addEventListener("click", () => setMode(b.dataset["mode"] as Mode));
+
+  const time = $<HTMLInputElement>("time");
+  const radio = (name: string) =>
+    document.querySelector<HTMLInputElement>(`input[name=${name}]:checked`)!.value;
+  function setSun() {
+    const hour = Number(time.value);
+    const text = `${String(Math.floor(hour)).padStart(2, "0")}:${String(Math.round((hour % 1) * 60)).padStart(2, "0")}`;
+    $("clock").textContent = text;
+    time.setAttribute("aria-valuetext", text);
+    house.setSun(sunAt(Number(radio("season")), hour));
+    redraw();
+  }
+  time.addEventListener("input", setSun);
+  for (const i of document.querySelectorAll("input[name=season]")) i.addEventListener("change", setSun);
+  for (const i of document.querySelectorAll("input[name=road]"))
+    i.addEventListener("change", () => {
+      road = radio("road") as RoadSide;
+      world = buildWorld(road);
+      house.setRoad(road);
+      if (me.z < FLATS[0] - 0.2) stand("ground", 6.9, 13.6);
+      redraw();
+    });
+  $("neighbours").addEventListener("change", (e) => {
+    house.showNeighbours((e.target as HTMLInputElement).checked);
+    redraw();
+  });
+  $("circles").addEventListener("change", (e) => {
+    house.showCircles((e.target as HTMLInputElement).checked);
+    redraw();
+  });
+  orbit.addEventListener("change", redraw);
+
+  let ratio = Math.min(devicePixelRatio, 2);
+  function resize() {
+    house.resize(innerWidth, innerHeight, ratio);
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    redraw();
+  }
+  addEventListener("resize", resize);
+
+  let last = performance.now();
+  let slow = 0;
+  let simple = false;
+  house.renderer.setAnimationLoop((now) => {
+    const elapsed = now - last;
+    const dt = Math.min(0.05, elapsed / 1000);
+    last = now;
+    if (mode === "overview") orbit.update();
+    else {
+      const intent = input.read();
+      if (intent.turn || intent.tilt)
+        input.turn(-intent.turn * TURN_RATE * dt, -intent.tilt * TURN_RATE * dt, 1);
+      if (intent.forward || intent.right) {
+        $("hint").hidden = true;
+        const { x, y } = stride(input.look, intent, SPEED[mode] * (intent.fast ? 2 : 1) * dt);
+        const next = move(world, body(), me, x, y);
+        if (next !== me) redraw();
+        me = next;
+      }
+      camera.rotation.set(input.look.pitch, input.look.yaw, 0, "YXZ");
+      camera.position.set(me.x, me.z + EYE[mode], me.y);
+    }
+    if (!dirty) return;
+    dirty = false;
+    // Sustained slow frames drop corner shading first, then drawing resolution.
+    slow = elapsed > 30 && elapsed < 400 ? slow + 1 : Math.max(0, slow - 1);
+    if (slow > 40) {
+      slow = 0;
+      if (!simple) house.simplify();
+      else if (ratio > 0.8) {
+        ratio *= 0.8;
+        resize();
+      }
+      simple = true;
+    }
+    const flatHeight = levelOf(me.z);
+    const indoors =
+      mode !== "overview" && (flatHeight === "flat1" || flatHeight === "flat2") && me.z < ROOF - SLAB;
+    house.follow(me.x, me.y, mode === "overview" ? FLATS[0] : me.z, indoors);
+    house.render();
+    refreshPanels();
+    canvas.dataset["ready"] = "true";
+    canvas.dataset["at"] = [me.x, me.y, me.z].map((v) => v.toFixed(2)).join(",");
+  });
+
+  house.setRoad(road);
+  setSun();
+  resize();
+  canvas.addEventListener("pointerdown", () => ($("hint").hidden = true));
+}
+
+fillIcons();
+start().catch((error: unknown) => {
+  console.error(error);
+  $("hint").hidden = true;
+  $("error").hidden = false;
+  $("error").textContent =
+    "This page could not start 3D graphics. Try a current browser with hardware acceleration turned on.";
+});
+
+if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator)
+  navigator.serviceWorker.register(new URL("sw.js", document.baseURI)).catch(console.error);
