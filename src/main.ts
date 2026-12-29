@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { bestView } from "./audit.ts";
 import { WalkInput, stride } from "./controls.ts";
+import { HeatPanel } from "./heat-panel.ts";
 import { fillIcons, icon, roomIcon, type IconName } from "./icons.ts";
 import {
   LEVELS,
@@ -18,6 +19,7 @@ import {
 import { DEPTH, FLATS, ROOF, ROOMS, SLAB, WIDTH, contains, groundLevel, roomAt } from "./plan.ts";
 import { HouseScene, type RoadSide } from "./render/scene.ts";
 import { sunAt } from "./sun.ts";
+import { DAY_OF_YEAR, type Season } from "./thermal/weather.ts";
 
 type Mode = "walk" | "wheelchair" | "overview";
 
@@ -64,7 +66,13 @@ async function start() {
   let floorsFor = "";
   function refreshPanels() {
     const place = describe();
-    if ($("place").textContent !== place) $("place").textContent = place;
+    if ($("place").textContent !== place) {
+      $("place").textContent = place;
+      const level = levelOf(me.z);
+      const room = roomAt(me.x, me.y);
+      if (mode !== "overview" && room && (level === "flat1" || level === "flat2"))
+        heat.enter(level === "flat1" ? 0 : 1, room.id);
+    }
     const lift = mode !== "overview" && (coreAt("lift", me.x, me.y) ?? coreAt("lobby", me.x, me.y));
     const current = mode === "overview" ? cut : levelOf(me.z);
     const key = `${mode === "overview"}|${lift ? lift.id : ""}|${current}`;
@@ -110,6 +118,18 @@ async function start() {
     $("floor-buttons").append(b);
   }
 
+  /** Looks at the house from the street corner, or from above its floors when they show heat. */
+  function frameOverview() {
+    if (heat.open && cut !== "flat1") cut = "flat2";
+    house.showUpTo(cut);
+    const fromAbove = heat.open;
+    const aside = fromAbove && innerWidth > 700 ? 4 : 0;
+    orbit.target.set(WIDTH / 2 + aside, 5.5, DEPTH / 2);
+    if (fromAbove) camera.position.set(WIDTH / 2 + aside, 38, DEPTH / 2 + 13);
+    else camera.position.set(WIDTH / 2 + 17, 21, DEPTH + 19);
+    redraw();
+  }
+
   function setMode(next: Mode) {
     if (next === mode) return;
     const from = mode;
@@ -121,9 +141,7 @@ async function start() {
     input.release();
     if (mode === "overview") {
       $("hint").hidden = true;
-      house.showUpTo(cut);
-      orbit.target.set(WIDTH / 2, 5.5, DEPTH / 2);
-      camera.position.set(WIDTH / 2 + 17, 21, DEPTH + 19);
+      frameOverview();
       camera.fov = 45;
     } else {
       house.showUpTo("roof");
@@ -183,6 +201,13 @@ async function start() {
     b.addEventListener("click", () => setMode(b.dataset["mode"] as Mode));
 
   const time = $<HTMLInputElement>("time");
+  const heat = new HeatPanel(house.heat, redraw, still.matches, (hour) => {
+    time.value = String(hour);
+    setSun();
+  });
+  $("heat-button").addEventListener("click", () => {
+    if (mode === "overview" && heat.open) frameOverview();
+  });
   const radio = (name: string) =>
     document.querySelector<HTMLInputElement>(`input[name=${name}]:checked`)!.value;
   function setSun() {
@@ -190,7 +215,10 @@ async function start() {
     const text = `${String(Math.floor(hour)).padStart(2, "0")}:${String(Math.round((hour % 1) * 60)).padStart(2, "0")}`;
     $("clock").textContent = text;
     time.setAttribute("aria-valuetext", text);
-    house.setSun(sunAt(Number(radio("season")), hour));
+    const season = radio("season") as Season;
+    house.setSun(sunAt(DAY_OF_YEAR[season], hour));
+    heat.setHour(hour);
+    heat.setHouse({ season });
     redraw();
   }
   time.addEventListener("input", setSun);
@@ -200,11 +228,14 @@ async function start() {
       road = radio("road") as RoadSide;
       world = buildWorld(road);
       house.setRoad(road);
+      heat.setHouse({ road });
       if (me.z < FLATS[0] - 0.2) stand("ground", 6.9, 13.6);
       redraw();
     });
   $("neighbours").addEventListener("change", (e) => {
-    house.showNeighbours((e.target as HTMLInputElement).checked);
+    const neighbours = (e.target as HTMLInputElement).checked;
+    house.showNeighbours(neighbours);
+    heat.setHouse({ neighbours });
     redraw();
   });
   $("circles").addEventListener("change", (e) => {
@@ -244,6 +275,7 @@ async function start() {
       camera.rotation.set(input.look.pitch, input.look.yaw, 0, "YXZ");
       camera.position.set(me.x, me.z + EYE[mode], me.y);
     }
+    if (house.heat.move(dt)) dirty = true;
     if (!dirty) return;
     dirty = false;
     // Sustained slow frames drop corner shading first, then drawing resolution.

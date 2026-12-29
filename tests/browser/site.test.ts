@@ -71,3 +71,22 @@ test("the site loads again with the network off", async () => {
   await page.reload();
   await drawn(page);
 }, 60_000);
+
+test("adding a heat source warms its room", async () => {
+  const { page, errors } = await open();
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await enter(page, "Bedroom 1");
+  await page.click("#heat-button");
+  const settled = () =>
+    page.waitForFunction(
+      () => !document.querySelector("#heat[aria-busy]") && document.getElementById("heat-now")!.textContent,
+    );
+  const reading = async () => parseFloat((await page.textContent("#heat-now"))!);
+  await settled();
+  const before = await reading();
+  await page.getByLabel("Anything else in Bedroom 1, watts").fill("2000");
+  await page.keyboard.press("Tab");
+  await settled();
+  expect(await reading()).toBeGreaterThan(before + 1);
+  expect(errors).toEqual([]);
+}, 60_000);

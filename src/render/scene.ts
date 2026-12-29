@@ -17,6 +17,7 @@ import { LEVELS, type LevelId } from "../nav.ts";
 import type { Sun } from "../sun.ts";
 import { Batch } from "./batch.ts";
 import { LAMPS, furnishFlat } from "./furnish.ts";
+import { HeatView } from "./heat.ts";
 import { createMaterials, type MaterialName } from "./materials.ts";
 import { buildFlat, buildGround, buildGroundStairs, buildRoof } from "./shell.ts";
 import { buildLandscape, buildPlot } from "./site.ts";
@@ -41,6 +42,7 @@ export type RoadSide = Extract<Side, "C" | "D">;
 export class HouseScene {
   readonly scene = new THREE.Scene();
   readonly renderer: THREE.WebGPURenderer;
+  readonly heat = new HeatView();
   private readonly materials = createMaterials();
   private readonly levels: Record<LevelId, THREE.Group>;
   private readonly circles = new THREE.Group();
@@ -81,6 +83,8 @@ export class HouseScene {
       flat2: this.flat(FLATS[1]),
       roof: this.group(buildRoof, ROOF),
     };
+    this.levels.flat1.add(this.heat.flats[0]);
+    this.levels.flat2.add(this.heat.flats[1]);
     this.scene.add(...Object.values(this.levels), this.fill, this.sunLight, this.sunLight.target);
     this.addCircles();
 

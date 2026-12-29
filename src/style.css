@@ -220,6 +220,215 @@ kbd {
   margin: 12px 8px 0;
   color: var(--muted);
 }
+#heat {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 70px);
+  width: 348px;
+  overflow: auto;
+  padding: 6px 14px 14px;
+  background: rgb(35 26 20 / 0.94);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+#heat h2,
+#heat h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+#heat h2 {
+  font-size: 16px;
+}
+#heat h3 {
+  margin: 14px 0 2px;
+}
+#heat .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#heat-close {
+  min-width: 44px;
+  justify-content: center;
+  margin-right: -14px;
+}
+#heat p {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+#heat select,
+#heat input[type="number"] {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgb(255 236 208 / 0.08);
+  color: var(--text);
+  font: inherit;
+}
+#heat option,
+#heat optgroup {
+  background: #2b2019;
+}
+#heat-room {
+  width: 100%;
+}
+#heat .reading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+#heat output {
+  width: auto;
+}
+#heat-now {
+  color: var(--text);
+  font-size: 28px;
+  font-weight: 600;
+}
+#heat .segments label span {
+  display: inline-flex;
+  padding: 0 10px;
+}
+#heat .check {
+  padding: 0;
+}
+#heat .check > span {
+  gap: 8px;
+}
+#heat[aria-busy] :is(.reading, #heat-chart, #heat-parts) {
+  opacity: 0.5;
+}
+#heat-chart {
+  min-height: 160px;
+}
+#heat-chart svg {
+  display: block;
+  width: 100%;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+#heat-chart text {
+  fill: var(--muted);
+  font-size: 12px;
+}
+#heat-chart line {
+  stroke: var(--line);
+}
+#heat-chart #heat-mark {
+  stroke: var(--muted);
+}
+#heat-chart path {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+#heat-chart path.room {
+  stroke: var(--accent);
+}
+#heat-chart path.out {
+  stroke: var(--muted);
+  stroke-dasharray: 4 4;
+}
+#heat-chart .key {
+  display: flex;
+  gap: 16px;
+  color: var(--muted);
+}
+#heat-chart .key span::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 2px solid var(--accent);
+}
+#heat-chart .key .out::before {
+  border-top: 2px dashed var(--muted);
+}
+#heat-parts {
+  margin: 0;
+}
+#heat-parts th,
+#heat-parts td {
+  padding: 5px 0;
+}
+#heat-parts td:nth-child(2) {
+  position: relative;
+  width: 88px;
+  background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
+}
+#heat-parts td:last-child {
+  width: 76px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+#heat-parts i {
+  position: absolute;
+  top: 9px;
+  height: 12px;
+}
+#heat-parts .warms {
+  left: 50%;
+  background: #ec835a;
+  border-radius: 0 4px 4px 0;
+}
+#heat-parts .cools {
+  right: 50%;
+  background: #6da7ec;
+  border-radius: 4px 0 0 4px;
+}
+#heat-sources label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+#heat-sources span {
+  flex: 1;
+}
+#heat-sources small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+#heat-sources input {
+  width: 84px;
+  text-align: end;
+}
+#heat .field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+}
+#heat-key {
+  position: fixed;
+  top: calc(max(12px, env(safe-area-inset-top)) + 52px);
+  left: max(12px, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+#heat-key b {
+  width: 16px;
+  height: 10px;
+  margin-left: 8px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+#heat-key i {
+  width: 120px;
+  height: 10px;
+  border-radius: 4px;
+}
 #hint,
 #error {
   position: fixed;
@@ -290,12 +499,24 @@ kbd {
   button {
     padding-inline: 10px;
   }
+  nav > button {
+    gap: 0;
+    font-size: 0;
+  }
   #floors,
   [popover] {
     bottom: calc(max(12px, env(safe-area-inset-bottom)) + 118px);
   }
   [popover] {
     max-height: calc(100dvh - 150px);
+  }
+  #heat {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 118px);
+    width: auto;
+    height: 44dvh;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -319,4 +540,7 @@ kbd {
   nav button svg {
     width: 18px;
   }
+}
+#cool-to {
+  font-weight: inherit;
 }

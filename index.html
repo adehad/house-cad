@@ -43,14 +43,65 @@
       </div>
       <label class="time" data-icon="sun"
         ><span class="hide">Time of day</span
-        ><input id="time" type="range" min="5" max="21" step="0.25" value="8.5" /><output
+        ><input id="time" type="range" min="0" max="23.75" step="0.25" value="8.5" /><output
           id="clock"
           for="time"
         ></output
       ></label>
+      <button
+        type="button"
+        id="heat-button"
+        data-icon="thermometer"
+        aria-pressed="false"
+        aria-controls="heat"
+      >
+        Heat
+      </button>
       <button type="button" popovertarget="rooms" data-icon="door">Rooms</button>
       <button type="button" popovertarget="options" data-icon="options">Options</button>
     </nav>
+
+    <section id="heat" aria-labelledby="heat-title" hidden>
+      <div class="row">
+        <h2 id="heat-title">Heat and air</h2>
+        <button type="button" id="heat-close" data-icon="close" aria-label="Close heat and air"></button>
+      </div>
+      <select id="heat-room" aria-label="Room"></select>
+      <p class="reading">
+        <output id="heat-now"></output>
+        <span>Outside <output id="heat-outside"></output></span>
+      </p>
+      <div id="heat-chart"></div>
+      <div class="segments" role="radiogroup" aria-label="Windows">
+        <label
+          ><input type="radio" name="windows" value="open" checked /><span data-icon="wind">Open</span></label
+        >
+        <label
+          ><input type="radio" name="windows" value="night" /><span data-icon="moon"
+            >Open at night</span
+          ></label
+        >
+        <label><input type="radio" name="windows" value="shut" /><span data-icon="close">Shut</span></label>
+      </div>
+      <label class="check"
+        ><input type="checkbox" id="cooling" /><span data-icon="snow"
+          ><span>Cool rooms to <b id="cool-to"></b></span></span
+      ></label>
+      <p id="electricity" hidden></p>
+      <h3>What warms and cools it now</h3>
+      <table id="heat-parts"></table>
+      <h3>Heat sources in this room</h3>
+      <div id="heat-sources"></div>
+      <label class="field"
+        ><span data-icon="sun">Weather</span
+        ><select id="station"></select
+      ></label>
+      <p id="heat-status" role="status"></p>
+      <p>
+        Concept estimate, not verified. Each room has one air temperature on an average day of the season.
+      </p>
+    </section>
+    <div id="heat-key" hidden></div>
 
     <div id="rooms" popover aria-label="Rooms"></div>
 
@@ -58,13 +109,17 @@
       <fieldset>
         <legend>Season</legend>
         <div class="segments">
-          <label><input type="radio" name="season" value="172" /><span data-icon="sun">Summer</span></label>
           <label
-            ><input type="radio" name="season" value="81" checked /><span data-icon="flower"
+            ><input type="radio" name="season" value="summer" /><span data-icon="sun">Summer</span></label
+          >
+          <label
+            ><input type="radio" name="season" value="spring" checked /><span data-icon="flower"
               >Spring</span
             ></label
           >
-          <label><input type="radio" name="season" value="355" /><span data-icon="snow">Winter</span></label>
+          <label
+            ><input type="radio" name="season" value="winter" /><span data-icon="snow">Winter</span></label
+          >
         </div>
       </fieldset>
       <fieldset>
