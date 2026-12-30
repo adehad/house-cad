@@ -79,6 +79,12 @@ function bed(b: Batch, r: Rect, top: number, seed: number) {
   }
 }
 
+const TREES = [0.75, GROUND_GARDEN.w - 0.75].flatMap((x) =>
+  [0.75, GROUND_GARDEN.d - 0.75].map((y) => [GROUND_GARDEN.x + x, GROUND_GARDEN.y + y] as const),
+);
+/** The middle of each garden tree's string of lights. */
+export const LANTERNS = TREES.map(([x, y]) => new THREE.Vector3(x, 2, y));
+
 function garden(b: Batch) {
   const g = GROUND_GARDEN;
   const z = 0.5;
@@ -107,12 +113,7 @@ function garden(b: Batch) {
   b.add("plaster", new THREE.CylinderGeometry(0.09, 0.14, 0.5, 12).translate(cx, z + 0.5, cy));
   b.add("plaster", new THREE.CylinderGeometry(0.34, 0.12, 0.1, 20).translate(cx, z + 0.78, cy));
   b.add("water", new THREE.CylinderGeometry(0.3, 0.3, 0.02, 20).translate(cx, z + 0.83, cy));
-  for (const [x, y] of [
-    [g.x + 0.75, g.y + 0.75],
-    [g.x + g.w - 0.75, g.y + 0.75],
-    [g.x + 0.75, g.y + g.d - 0.75],
-    [g.x + g.w - 0.75, g.y + g.d - 0.75],
-  ] as const) {
+  for (const [x, y] of TREES) {
     b.box("plaster", { x: x - 0.4, y: y - 0.4, w: 0.8, d: 0.8, z, h: 0.4 });
     b.box("soil", { x: x - 0.34, y: y - 0.34, w: 0.68, d: 0.68, z: z + 0.4, h: 0.01 });
     b.add("bark", new THREE.CylinderGeometry(0.04, 0.06, 1, 8).translate(x, z + 0.9, y));

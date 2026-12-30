@@ -3,6 +3,8 @@ import { FOOT_LIGHTS } from "../fittings.ts";
 import { FLATS } from "../plan.ts";
 
 const REACH = 0.75;
+/** Brightness of the middle of a pool, against the lamps in the rooms. */
+const GLOW = 0.0025;
 
 /** Soft pools of light on the floor under the foot lights. They only show once it is dark. */
 export class FootLightView {
@@ -12,7 +14,7 @@ export class FootLightView {
   constructor() {
     this.pool = new THREE.MeshBasicMaterial({
       map: glow(),
-      color: "#ffb765",
+      color: new THREE.Color("#ffb765").multiplyScalar(GLOW),
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,

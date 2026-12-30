@@ -1,17 +1,32 @@
 import {
   builtinAOContext,
+  faceDirection,
   mrt,
-  normalView,
+  normalViewGeometry,
   packNormalToRGB,
   pass,
+  positionWorld,
   sample,
   screenUV,
+  uniform,
   unpackRGBToNormal,
 } from "three/tsl";
 import * as THREE from "three/webgpu";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
 import { ssao } from "three/addons/tsl/display/SSAONode.js";
-import { DEPTH, FLATS, OPPOSITE, ROOF, WIDTH, plotPitch, roomAt, type Side } from "../plan.ts";
+import {
+  CEILING,
+  DEPTH,
+  FLATS,
+  OPPOSITE,
+  ROOF,
+  ROOMS,
+  SLAB,
+  WIDTH,
+  plotPitch,
+  roomAt,
+  type Side,
+} from "../plan.ts";
 import { TURNING_RADIUS, turningCircles } from "../audit.ts";
 import { LEVELS, type LevelId } from "../nav.ts";
 import type { Sun } from "../sun.ts";
@@ -23,24 +38,90 @@ import { FootLightView } from "./foot-lights.ts";
 import { FanView } from "./fans.ts";
 import { furnishFlat, lampAt } from "./furnish.ts";
 import { HeatView } from "./heat.ts";
-import { createMaterials, type MaterialName } from "./materials.ts";
+import { LAMP_COLOUR, LightBake, type Lamp } from "./bake.ts";
+import { HouseLight } from "./house-light.ts";
+import { createMaterials } from "./materials.ts";
 import { buildFlat, buildGround, buildGroundStairs, buildRoof } from "./shell.ts";
-import { buildLandscape, buildPlot } from "./site.ts";
+import { LANTERNS, buildLandscape, buildPlot } from "./site.ts";
 
-/** Finishes seen outdoors, which catch the full light of the sky. */
-const OUTDOOR = new Set<MaterialName>([
-  "earth",
-  "plaster",
-  "sand",
-  "road",
-  "rock",
-  "frond",
-  "bark",
-  "stone",
-  "tank",
-]);
 const LAMP_LIGHTS = 8;
+/** The layer of the houses next door. Seen from indoors they are too far off to need corner shading. */
+const NEXT_DOOR = 1;
 const CENTRE = new THREE.Vector3(WIDTH / 2, 0, DEPTH / 2);
+const SUN = 7;
+const MOON = 0.001;
+const NIGHT_SKY = 0.0004;
+/** Mean brightness of the daytime sky, for the light it casts on the sand. */
+const SKY_LIGHT = 0.35;
+/** On the same scale as the sun, so lamps look weak where daylight reaches. */
+const LAMP = 0.02;
+/** Brightness of a lit lampshade. */
+const SHADE = 0.05;
+const SAND = new THREE.Color("#d9b98a");
+
+/** A lamp that lights only its own room. It has no shadow, so walls would not stop its light. */
+class RoomLight extends THREE.PointLight {
+  private readonly tint = uniform(new THREE.Color());
+  private readonly spaces = [0, 1].map(() => ({
+    min: uniform(new THREE.Vector3()),
+    max: uniform(new THREE.Vector3()),
+  }));
+
+  constructor() {
+    super(LAMP_COLOUR, 1, 12, 2);
+    const [a, b] = this.spaces.map(({ min, max }) =>
+      positionWorld.greaterThanEqual(min).all().and(positionWorld.lessThanEqual(max).all()),
+    );
+    // oxlint-disable-next-line typescript/no-explicit-any
+    (this as any).colorNode = (a as any).or(b).select(this.tint, new THREE.Color(0, 0, 0));
+  }
+
+  show(lamp: Lamp | undefined) {
+    this.tint.value.copy(LAMP_COLOUR).multiplyScalar(lamp?.power ?? 0);
+    if (!lamp) return;
+    this.position.copy(lamp.at);
+    this.spaces.forEach(({ min, max }, i) => {
+      const room = lamp.rooms[i] ?? lamp.rooms[0]!;
+      min.value.copy(room.min);
+      max.value.copy(room.max);
+    });
+  }
+}
+
+/**
+ * By day only passages are lit, since almost no daylight reaches them. Late at night they are
+ * left to their foot lights.
+ */
+type LampHours = "day" | "evening" | "late";
+
+const lampsOn = (hours: LampHours): Lamp[] => [
+  ...(hours === "day" ? [] : LANTERNS.map(lantern)),
+  ...FLATS.flatMap((base) =>
+    LIGHTS.filter((l) => hours === "evening" || PASSAGES.has(l.room) === (hours === "day")).map((l) => {
+      const [x, y] = lampAt(l);
+      const edge = 0.03;
+      return {
+        at: new THREE.Vector3(x, base + l.z - (l.faces ? 0 : 0.12), y),
+        power: LAMP,
+        rooms: ROOMS.find((r) => r.id === l.room)!.rects.map(
+          (r) =>
+            new THREE.Box3(
+              new THREE.Vector3(r.x - edge, base - edge, r.y - edge),
+              new THREE.Vector3(r.x + r.w + edge, base + CEILING + edge, r.y + r.d + edge),
+            ),
+        ),
+      };
+    }),
+  ),
+];
+
+const lantern = (at: THREE.Vector3): Lamp => ({
+  at,
+  power: LAMP * 0.6,
+  rooms: [
+    new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(WIDTH + 1, FLATS[0] - SLAB, DEPTH + 1)),
+  ],
+});
 
 export type RoadSide = Extract<Side, "C" | "D">;
 
@@ -56,19 +137,29 @@ export class HouseScene {
   private readonly circles = new THREE.Group();
   private readonly sky = new SkyMesh();
   private readonly skyScene = new THREE.Scene();
-  private readonly sunLight = new THREE.DirectionalLight("#fff", 4);
-  private readonly fill = new THREE.HemisphereLight("#dfeaf2", "#b08a5e", 0.6);
-  private readonly lamps: THREE.PointLight[] = [];
-  private readonly pmrem: THREE.PMREMGenerator;
-  private environment: THREE.RenderTarget | undefined;
+  private readonly skyCamera: THREE.CubeCamera;
+  private readonly ground = new THREE.MeshBasicMaterial();
+  private readonly nightSky = new THREE.MeshBasicMaterial({
+    side: THREE.BackSide,
+    blending: THREE.AdditiveBlending,
+    depthTest: false,
+  });
+  private readonly sunLight = new THREE.DirectionalLight("#fff", SUN);
+  private readonly lamps: RoomLight[] = [];
+  private readonly bake: LightBake;
+  private readonly light: HouseLight;
+  private shownBlinds: Blinds = "private";
   private plot = new THREE.Group();
   private neighbours = new THREE.Group();
   private neighboursShown = true;
   private night = 0;
-  private late = false;
+  private lampHours: LampHours | undefined;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly pipeline: THREE.RenderPipeline;
   private readonly view: ReturnType<typeof pass>;
+  private readonly passes: ReturnType<typeof pass>[];
+  private prepared = false;
+  private readonly shaded = new THREE.Layers();
 
   /** Resolves once the graphics device is ready. */
   static async create(canvas: HTMLCanvasElement, camera: THREE.PerspectiveCamera): Promise<HouseScene> {
@@ -79,10 +170,10 @@ export class HouseScene {
 
   private constructor(renderer: THREE.WebGPURenderer, camera: THREE.PerspectiveCamera) {
     this.renderer = renderer;
+    const software = drawsInSoftware(renderer);
     this.camera = camera;
     renderer.shadowMap.enabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.pmrem = new THREE.PMREMGenerator(this.renderer);
     this.levels = {
       ground: this.group((b) => {
         buildGround(b);
@@ -94,7 +185,7 @@ export class HouseScene {
     };
     for (const [i, level] of [this.levels.flat1, this.levels.flat2].entries())
       for (const extra of [this.heat, this.fans, this.blinds, this.footLights]) level.add(extra.flats[i]!);
-    this.scene.add(...Object.values(this.levels), this.fill, this.sunLight, this.sunLight.target);
+    this.scene.add(...Object.values(this.levels), this.sunLight, this.sunLight.target);
     this.addCircles();
 
     this.sky.scale.setScalar(4000);
@@ -114,30 +205,58 @@ export class HouseScene {
     s.bias = -0.0004;
     s.normalBias = 0.03;
     s.autoUpdate = false;
+    // Left alone, three lends it the layers of whichever pass draws first.
+    s.camera.layers.enable(NEXT_DOOR);
     this.sunLight.castShadow = true;
 
+    const skyline = new THREE.CubeCamera(
+      0.1,
+      10000,
+      new THREE.CubeRenderTarget(128, { type: THREE.HalfFloatType }),
+    );
+    this.skyCamera = skyline;
+    const plain = new THREE.Mesh(new THREE.CircleGeometry(3900, 48).rotateX(-Math.PI / 2), this.ground);
+    plain.position.y = -6;
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(3000, 24, 12), this.nightSky);
+    dome.renderOrder = 1;
+    this.skyScene.add(plain, dome);
+    this.bake = new LightBake(renderer, this.materials, skyline.renderTarget.texture, software);
+    this.light = new HouseLight(this.bake.grid, skyline.renderTarget.texture);
+    this.scene.add(this.light);
+    for (const signs of [this.circles, ...this.heat.flats]) this.light.steady(signs);
+
     for (let i = 0; i < LAMP_LIGHTS; i++) {
-      const light = new THREE.PointLight("#ffc37a", 0, 9, 1.6);
+      const light = new RoomLight();
       this.lamps.push(light);
       this.scene.add(light);
     }
 
     const before = pass(this.scene, camera, { type: THREE.UnsignedByteType });
     before.transparent = false;
-    before.setMRT(mrt({ output: packNormalToRGB(normalView) }));
+    before.setMRT(mrt({ output: packNormalToRGB(normalViewGeometry.mul(faceDirection)) }));
+    before.setLayers(this.shaded);
+    before.setResolutionScale(0.5);
+    camera.layers.enable(NEXT_DOOR);
     const normals = sample((uv) => unpackRGBToNormal(before.getTextureNode().sample(uv)));
     const corners = ssao(before.getTextureNode("depth"), normals, camera);
     corners.radius.value = 0.9;
     corners.intensity.value = 2;
-    this.view = pass(this.scene, camera, { samples: 4 });
-    this.view.contextNode = builtinAOContext(corners.getTextureNode().sample(screenUV).r);
+    this.view = pass(this.scene, camera, { samples: software ? 0 : 4 });
+    if (!software) this.view.contextNode = builtinAOContext(corners.getTextureNode().sample(screenUV).r);
+    this.passes = software ? [this.view] : [before, this.view];
     this.pipeline = new THREE.RenderPipeline(renderer);
-    this.pipeline.outputNode = this.view;
+    this.pipeline.outputNode = this.light.view(this.view);
   }
 
   resize(width: number, height: number, ratio: number) {
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(width, height, false);
+  }
+
+  /** Builds the shaders side by side without holding up the page. Nothing is drawn until this is done. */
+  async prepare() {
+    await Promise.all(this.passes.map((p) => p.compileAsync(this.renderer)));
+    this.prepared = true;
   }
 
   /** Drops the corner shading, the costliest step of a frame. */
@@ -203,15 +322,22 @@ export class HouseScene {
       house.position.set(WIDTH + (road === "D" ? pitch : 0), 0, DEPTH + (road === "C" ? pitch : 0));
       this.neighbours.add(house);
     }
+    this.neighbours.traverse((o) => o.layers.set(NEXT_DOOR));
     this.neighbours.visible = this.neighboursShown;
     this.scene.add(this.plot, this.neighbours);
+    this.reshape();
+  }
+
+  /** Redraws shadows and bakes again after solid parts change. */
+  private reshape() {
     this.sunLight.shadow.needsUpdate = true;
+    this.bake.reshape();
   }
 
   showNeighbours(shown: boolean) {
     this.neighboursShown = shown;
     this.neighbours.visible = shown;
-    this.sunLight.shadow.needsUpdate = true;
+    this.reshape();
   }
 
   showCircles(shown: boolean) {
@@ -222,17 +348,17 @@ export class HouseScene {
   showUpTo(level: LevelId) {
     const top = LEVELS.findIndex((l) => l.id === level);
     LEVELS.forEach((l, i) => (this.levels[l.id].visible = i <= top));
-    this.sunLight.shadow.needsUpdate = true;
+    this.reshape();
   }
 
   setBlinds(state: Blinds) {
     this.blinds.set(state);
-    this.sunLight.shadow.needsUpdate = true;
+    this.shownBlinds = state;
+    this.reshape();
   }
 
   /** late is when the household sleeps and passages keep only their foot lights. */
   setSun(sun: Sun, late: boolean) {
-    this.late = late;
     const elevation = THREE.MathUtils.degToRad(sun.elevation);
     const azimuth = THREE.MathUtils.degToRad(sun.azimuth);
     const direction = new THREE.Vector3(
@@ -250,56 +376,97 @@ export class HouseScene {
     if (moon) direction.set(0.45, 0.75, 0.5).normalize();
     this.sunLight.position.copy(CENTRE).addScaledVector(direction, 80);
     this.sunLight.target.position.copy(CENTRE);
-    this.sunLight.intensity = moon ? 0.55 * THREE.MathUtils.smoothstep(-sun.elevation, 1, 8) : 3.6 * direct;
+    this.sunLight.intensity = moon ? MOON * THREE.MathUtils.smoothstep(-sun.elevation, 1, 8) : SUN * direct;
     this.sunLight.color
       .set("#ff9a55")
       .lerp(new THREE.Color("#fff3df"), THREE.MathUtils.smoothstep(sun.elevation, 2, 35));
     if (moon) this.sunLight.color.set("#9db8ff");
-    this.fill.color.set("#7f95c8").lerp(new THREE.Color("#dfeaf2"), day);
-    this.scene.fog!.color.set("#12151f").lerp(new THREE.Color("#e9d8bd"), day);
 
-    this.sky.showSunDisc.value = 0;
-    this.environment?.dispose();
-    this.skyScene.add(this.sky);
-    this.sky.position.set(0, 0, 0);
-    this.environment = this.pmrem.fromScene(this.skyScene, 0, 0.1, 10000);
-    this.scene.add(this.sky);
-    this.sky.showSunDisc.value = 1;
-    for (const [name, m] of Object.entries(this.materials)) {
-      m.envMap = this.environment.texture;
-      m.envMapIntensity = (OUTDOOR.has(name as MaterialName) ? 0.34 : 0.2) * (0.25 + 0.75 * day);
-    }
-    this.materials.glow.emissiveIntensity = 0.6 + 2.6 * this.night;
-    this.materials.passageGlow.emissiveIntensity = late ? 0 : 0.6 + 2.6 * this.night;
+    this.nightSky.color.set("#5f78b8").multiplyScalar(NIGHT_SKY * this.night);
+    // Sand under the open sky, which sends warm light up under the arches and through the windows.
+    this.ground.color
+      .copy(this.sunLight.color)
+      .multiplyScalar((this.sunLight.intensity * Math.max(0, direction.y)) / Math.PI)
+      .add(new THREE.Color("#a9c4e6").multiplyScalar(SKY_LIGHT * day + NIGHT_SKY * this.night * 0.3))
+      .multiply(SAND);
+    this.scene
+      .fog!.color.copy(this.ground.color)
+      .lerp(new THREE.Color("#a9c4e6").multiplyScalar(SKY_LIGHT * day), 0.5);
+    this.drawSky();
+    this.bake.setSun(this.sunLight);
+
+    const hours: LampHours = late ? "late" : this.night > 0.35 ? "evening" : "day";
+    this.light.night.value = THREE.MathUtils.smoothstep(this.night, 0.35, 0.9);
+    this.materials.glow.emissiveIntensity = hours === "day" ? 0 : SHADE;
+    this.materials.passageGlow.emissiveIntensity = hours === "late" ? 0 : SHADE;
     this.footLights.dim(this.night * (late ? 0.9 : 0.55));
     this.sunLight.shadow.needsUpdate = true;
+    if (hours !== this.lampHours) this.bake.setLamps(lampsOn(hours));
+    this.lampHours = hours;
   }
 
-  /** Lights the lamps nearest to the viewer and opens the exposure indoors. */
-  follow(x: number, y: number, z: number, indoors: boolean) {
-    // Lamps have no shadows, so at night only the lamps in the viewer's own room may shine.
-    const here = roomAt(x, y)?.id;
-    const lit = this.late ? LIGHTS.filter((l) => l.room === here && !PASSAGES.has(l.room)) : LIGHTS;
-    const near = FLATS.flatMap((base) =>
-      lit.map((l) => {
-        const [lx, ly] = lampAt(l);
-        return new THREE.Vector3(lx, base + l.z - 0.12, ly);
-      }),
-    )
-      .map((p) => ({ p, d: Math.hypot(p.x - x, p.z - y, (p.y - z) * 3) }))
-      .sort((a, b) => a.d - b.d);
-    this.lamps.forEach((light, i) => {
-      light.intensity = near[i] ? 2.2 + 7 * this.night : 0;
-      if (near[i]) light.position.copy(near[i].p);
-    });
-    this.renderer.toneMappingExposure = indoors ? 1.1 : 0.8 + 0.6 * this.night;
-    this.fill.intensity = indoors ? 0.25 + 0.15 * this.night : 0.45 - 0.25 * this.night;
+  /** Takes a picture of the sky and the plain all round, which lights everything outside the baked space. */
+  private drawSky() {
+    this.sky.showSunDisc.value = 0;
+    this.skyScene.add(this.sky);
+    this.sky.position.set(0, 0, 0);
+    this.skyCamera.update(this.renderer, this.skyScene);
+    this.skyCamera.renderTarget.texture.needsPMREMUpdate = true;
+    this.scene.add(this.sky);
+    this.sky.showSunDisc.value = 1;
+  }
+
+  /** Bakes one frame's share of light. Returns whether the picture changed. */
+  settle(): boolean {
+    const { ground, flat1, flat2, roof } = this.levels;
+    const solids = [ground, flat1, flat2, roof].flatMap((l) =>
+      l.visible ? (l === flat1 || l === flat2 ? l.children.slice(0, 1) : [l]) : [],
+    );
+    return this.bake.step(
+      [...solids, this.plot, ...(this.neighboursShown ? [this.neighbours] : [])],
+      this.shownBlinds,
+    );
+  }
+
+  get settled() {
+    return this.bake.settled;
+  }
+
+  /** Whether the shaders and the first baked light are there to draw with. */
+  get lit() {
+    return this.prepared && this.bake.ready;
+  }
+
+  /** Lights the lamps nearest to the viewer, in the viewer's own room first. */
+  follow(x: number, y: number, z: number) {
+    const here = roomAt(x, y);
+    if (here) this.shaded.disable(NEXT_DOOR);
+    else this.shaded.enable(NEXT_DOOR);
+    const eye = new THREE.Vector3(x, z + 1.2, y);
+    const near = lampsOn(this.lampHours ?? "day")
+      .map((lamp) => ({
+        lamp,
+        d: Math.hypot(lamp.at.x - x, lamp.at.z - y, (lamp.at.y - z) * 3),
+        own: here && lamp.rooms.some((r) => r.containsPoint(eye)) ? 0 : 1,
+      }))
+      .sort((a, b) => a.own - b.own || a.d - b.d);
+    this.lamps.forEach((light, i) => light.show(near[i]?.lamp));
   }
 
   render() {
     this.sky.position.copy(this.camera.position);
+    this.light.eye.value.copy(this.camera.position);
     this.pipeline.render();
   }
+}
+
+/** Whether the browser has no graphics chip to draw with, and the processor does it all. */
+function drawsInSoftware(renderer: THREE.WebGPURenderer) {
+  const { gl } = renderer.backend as { gl?: WebGL2RenderingContext };
+  const names = gl?.getExtension("WEBGL_debug_renderer_info");
+  return (
+    !!names && /swiftshader|llvmpipe|basic render/i.test(gl!.getParameter(names.UNMASKED_RENDERER_WEBGL))
+  );
 }
 
 function dispose(group: THREE.Object3D) {
