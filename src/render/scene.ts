@@ -185,17 +185,25 @@ export class HouseScene {
   private prepared = false;
   private readonly shaded = new THREE.Layers();
 
-  /** Resolves once the graphics device is ready. */
-  static async create(canvas: HTMLCanvasElement, camera: THREE.PerspectiveCamera): Promise<HouseScene> {
+  /**
+   * Resolves once the graphics device is ready. `simple` leaves out the shading of corners, which
+   * nearly doubles the shaders to build before the first picture.
+   */
+  static async create(
+    canvas: HTMLCanvasElement,
+    camera: THREE.PerspectiveCamera,
+    simple: boolean,
+  ): Promise<HouseScene> {
     const renderer = new THREE.WebGPURenderer({ canvas, antialias: false });
     const [models] = await Promise.all([loadModels(), renderer.init()]);
-    return new HouseScene(renderer, camera, models);
+    return new HouseScene(renderer, camera, models, simple);
   }
 
   private constructor(
     renderer: THREE.WebGPURenderer,
     camera: THREE.PerspectiveCamera,
     private readonly models: Models,
+    simple: boolean,
   ) {
     this.renderer = renderer;
     const software = drawsInSoftware(renderer);
@@ -268,8 +276,8 @@ export class HouseScene {
     corners.radius.value = 0.9;
     corners.intensity.value = 2;
     this.view = pass(this.scene, camera, { samples: software ? 0 : 4 });
-    if (!software) this.view.contextNode = builtinAOContext(corners.getTextureNode().sample(screenUV).r);
-    this.passes = software ? [this.view] : [before, this.view];
+    if (!software && !simple) this.view.contextNode = builtinAOContext(corners.getTextureNode().sample(screenUV).r);
+    this.passes = software || simple ? [this.view] : [before, this.view];
     this.pipeline = new THREE.RenderPipeline(renderer);
     this.pipeline.outputNode = this.light.view(this.view);
   }
