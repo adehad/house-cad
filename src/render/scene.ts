@@ -276,7 +276,8 @@ export class HouseScene {
     corners.radius.value = 0.9;
     corners.intensity.value = 2;
     this.view = pass(this.scene, camera, { samples: software ? 0 : 4 });
-    if (!software && !simple) this.view.contextNode = builtinAOContext(corners.getTextureNode().sample(screenUV).r);
+    if (!software && !simple)
+      this.view.contextNode = builtinAOContext(corners.getTextureNode().sample(screenUV).r);
     this.passes = software || simple ? [this.view] : [before, this.view];
     this.pipeline = new THREE.RenderPipeline(renderer);
     this.pipeline.outputNode = this.light.view(this.view);
@@ -491,6 +492,20 @@ export class HouseScene {
     this.skyCamera.renderTarget.texture.needsPMREMUpdate = true;
     this.scene.add(this.sky);
     this.sky.showSunDisc.value = 1;
+  }
+
+  /** Uses finished light made for the house, hour and road as they are now. */
+  useLight(file: Uint8Array) {
+    return this.bake.load(file);
+  }
+
+  /** Works out the light here from the start. */
+  relight() {
+    this.bake.reshape();
+  }
+
+  readLight() {
+    return this.bake.read();
   }
 
   /** Bakes one frame's share of light. Returns whether the picture changed. */
