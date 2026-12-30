@@ -331,15 +331,15 @@ function flight(b: Batch, core: Core, from: number, height: number) {
   place(halfLanding, height / 2 - 0.15, 0.15);
 }
 
-export function coreFittings(b: Batch, core: Core, height: number) {
-  for (const box of coreInner(core, height)) b.box("room", box);
+export function coreFittings(b: Batch, core: Core, height: number, floor = 0) {
+  for (const box of coreInner(core, height, floor)) b.box("room", box);
   const { lift } = CORE_PARTS;
   const at = (r: Rect, z: number, h: number, m: MaterialName) => b.box(m, { ...placeInCore(core, r), z, h });
-  at({ x: 3.0, y: 16.36, w: 0.05, d: 0.05 }, 0, 2.15, "brass");
-  at({ x: 4.25, y: 16.36, w: 0.05, d: 0.05 }, 0, 2.15, "brass");
-  at({ x: 3.0, y: 16.36, w: 1.3, d: 0.05 }, 2.1, 0.06, "brass");
-  at({ x: lift.x + 0.03, y: lift.y + lift.d - 0.08, w: lift.w - 0.06, d: 0.03 }, 0.9, 1.1, "metal");
-  at({ x: lift.x + 0.03, y: lift.y + lift.d - 0.13, w: lift.w - 0.06, d: 0.04 }, 0.82, 0.04, "brass");
+  at({ x: 3.0, y: 16.36, w: 0.05, d: 0.05 }, 0, floor + 2.15, "brass");
+  at({ x: 4.25, y: 16.36, w: 0.05, d: 0.05 }, 0, floor + 2.15, "brass");
+  at({ x: 3.0, y: 16.36, w: 1.3, d: 0.05 }, floor + 2.1, 0.06, "brass");
+  at({ x: lift.x + 0.03, y: lift.y + lift.d - 0.08, w: lift.w - 0.06, d: 0.03 }, floor + 0.9, 1.1, "metal");
+  at({ x: lift.x + 0.03, y: lift.y + lift.d - 0.13, w: lift.w - 0.06, d: 0.04 }, floor + 0.82, 0.04, "brass");
   at({ x: lift.x + 0.5, y: lift.y + 0.6, w: 1.2, d: 1.1 }, height - 0.12, 0.03, "glow");
 }
 
@@ -565,7 +565,7 @@ export function buildGround(b: Batch) {
     for (const [a, c] of spans) arch("y", y, a, c);
   for (const core of CORES) {
     for (const w of coreWalls(core, height, true)) b.box("earth", w);
-    coreFittings(b, core, height);
+    coreFittings(b, core, height, EDGE_LEVEL);
     laneDoor(b, core);
     flight(b, core, CLIMBS[0][0], CLIMBS[0][1] - CLIMBS[0][0]);
   }

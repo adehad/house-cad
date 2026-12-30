@@ -112,7 +112,7 @@ export function coreWalls(core: Core, height: number, laneDoor = false): Box[] {
   const t = OUTER_WALL;
   const doorA = 3.4;
   const doorB = 4.45;
-  const head = 2.2;
+  const head = (laneDoor ? EDGE_LEVEL : 0) + 2.2;
   const sill = EDGE_LEVEL + LANE_DOOR.head;
   const parts: Box[] = [
     ...(laneDoor
@@ -131,16 +131,17 @@ export function coreWalls(core: Core, height: number, laneDoor = false): Box[] {
   return parts.map((b) => ({ ...b, ...placeInCore(core, b) }));
 }
 
-/** Lift shaft and the wall between flights, for one storey. */
-export function coreInner(core: Core, height: number): Box[] {
+/** Lift shaft and the wall between flights, for one storey whose floor is at the given height. */
+export function coreInner(core: Core, height: number, floor = 0): Box[] {
   const { lift } = CORE_PARTS;
+  const head = floor + 2.1;
   const parts: Box[] = [
     { x: 1.17, y: 16.4, z: 0, w: 0.06, d: 3, h: height },
     { x: 2.4, y: 16.4, z: 0, w: 0.15, d: 4.2, h: height },
     { x: 2.55, y: lift.y + lift.d, z: 0, w: 2.25, d: 0.12, h: height },
     { x: 2.55, y: 16.4, z: 0, w: 0.5, d: 0.1, h: height },
     { x: 4.25, y: 16.4, z: 0, w: 0.55, d: 0.1, h: height },
-    { x: 3.05, y: 16.4, z: 2.1, w: 1.2, d: 0.1, h: height - 2.1 },
+    { x: 3.05, y: 16.4, z: head, w: 1.2, d: 0.1, h: height - head },
   ];
   return parts.map((b) => ({ ...b, ...placeInCore(core, b) }));
 }
@@ -255,7 +256,7 @@ export function buildWorld(road: Side): World {
     ...FLATS.flatMap((z, flat) => lift([...flatObstacles(flat as 0 | 1), ...rails, ...screens], z)),
     ...CORES.flatMap((c) => [
       ...coreWalls(c, groundHeight, true),
-      ...coreInner(c, groundHeight),
+      ...coreInner(c, groundHeight, EDGE_LEVEL),
       ...lift(coreWalls(c, 2.6), ROOF),
       ...lift(coreInner(c, 2.6), ROOF),
       ...lift([{ ...placeInCore(c, { x: 1.2, y: 16.35, w: 1.2, d: 0.1 }), z: 0, h: 1.1 }], ROOF),
