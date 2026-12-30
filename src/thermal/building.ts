@@ -27,7 +27,12 @@ const INSULATION = { conductivity: 0.035, density: 30, heat: 1400 };
 
 /** Assumed layers. Outer walls and roofs run from the inside out, floors from the top down. */
 export const LAYERS = {
-  outer: [{ thickness: OUTER_WALL, ...BLOCK }],
+  // Block stays on the inside, where it can soak up heat, with insulation and render over it.
+  outer: [
+    { thickness: OUTER_WALL - 0.1, ...BLOCK },
+    { thickness: 0.08, ...INSULATION },
+    { thickness: 0.02, ...SCREED },
+  ],
   inner: [{ thickness: 0.12, ...BLOCK }],
   floor: [
     { thickness: 0.1, ...SCREED },
