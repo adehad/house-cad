@@ -191,6 +191,16 @@ function innerUnit(b: Batch, w: Wall, o: Opening) {
   } else leaf(0.02, o.head - 0.04);
 }
 
+/** Laps wall pieces over each other by a millimetre, so no light shows through the joints. */
+const snug = ({ x, y, z, w, d, h }: Box): Box => ({
+  x: x - 1e-3,
+  y: y - 1e-3,
+  z: z - 1e-3,
+  w: w + 2e-3,
+  d: d + 2e-3,
+  h: h + 2e-3,
+});
+
 function plasterSkins(b: Batch, wall: Wall) {
   if (wall.outward === 0) return;
   const inner: Wall = { ...wall, outward: 0 };
@@ -199,7 +209,7 @@ function plasterSkins(b: Batch, wall: Wall) {
       wall.axis === "x"
         ? { ...part, x: wall.outward < 0 ? inner.at : inner.at - SKIN, w: SKIN }
         : { ...part, y: wall.outward < 0 ? inner.at : inner.at - SKIN, d: SKIN };
-    b.box("room", trimmed);
+    b.box("room", snug(trimmed));
   }
 }
 
@@ -295,7 +305,7 @@ export function buildFlat(b: Batch) {
   pergola(b);
   facadeBands(b);
   for (const wall of WALLS) {
-    for (const part of solidParts(wall, CEILING)) b.box(wall.outward ? "earth" : "room", part);
+    for (const part of solidParts(wall, CEILING)) b.box(wall.outward ? "earth" : "room", snug(part));
     plasterSkins(b, wall);
     for (const o of wall.openings)
       if (o.kind === "window" || o.kind === "vent") windowUnit(b, wall, o);

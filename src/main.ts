@@ -17,7 +17,7 @@ import {
   type Mover,
   type World,
 } from "./nav.ts";
-import { DEPTH, FLATS, ROOF, ROOMS, SLAB, WIDTH, contains, groundLevel, roomAt } from "./plan.ts";
+import { DEPTH, FLATS, ROOF, ROOMS, WIDTH, contains, groundLevel, roomAt } from "./plan.ts";
 import { HouseScene, type RoadSide } from "./render/scene.ts";
 import { sunAt } from "./sun.ts";
 import { DAY_OF_YEAR, type Season } from "./thermal/weather.ts";
@@ -33,6 +33,9 @@ const ASLEEP = [22, 5] as const;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("view");
 const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+/** Milliseconds a frame may take on average before the picture gets simpler. A 60 Hz screen draws one in 17. */
+const SLOW_FRAME = 20;
 
 async function start() {
   const camera = new THREE.PerspectiveCamera(68, 1, 0.06, 5000);
@@ -267,7 +270,7 @@ async function start() {
   addEventListener("resize", resize);
 
   let last = performance.now();
-  let slow = 0;
+  let pace = 0;
   let simple = false;
   house.renderer.setAnimationLoop((now) => {
     const elapsed = now - last;
@@ -292,23 +295,23 @@ async function start() {
     const storey = levelOf(me.z);
     if (mode !== "overview" && (storey === "flat1" || storey === "flat2"))
       if (house.fans.spin(storey === "flat1" ? 0 : 1, dt)) dirty = true;
-    if (!dirty) return;
+    const baking = !house.settled;
+    if (house.settle()) dirty = true;
+    canvas.dataset["light"] = house.settled ? "settled" : "settling";
+    if (!dirty || !house.lit) return;
     dirty = false;
     // Sustained slow frames drop corner shading first, then drawing resolution.
-    slow = elapsed > 30 && elapsed < 400 ? slow + 1 : Math.max(0, slow - 1);
-    if (slow > 40) {
-      slow = 0;
+    if (!baking && elapsed < 400) pace += (elapsed - pace) / 40;
+    if (pace > SLOW_FRAME) {
+      pace = 0;
       if (!simple) house.simplify();
-      else if (ratio > 0.8) {
+      else if (ratio > 0.65) {
         ratio *= 0.8;
         resize();
       }
       simple = true;
     }
-    const flatHeight = levelOf(me.z);
-    const indoors =
-      mode !== "overview" && (flatHeight === "flat1" || flatHeight === "flat2") && me.z < ROOF - SLAB;
-    house.follow(me.x, me.y, mode === "overview" ? FLATS[0] : me.z, indoors);
+    house.follow(me.x, me.y, mode === "overview" ? FLATS[0] : me.z);
     house.render();
     refreshPanels();
     canvas.dataset["ready"] = "true";
@@ -318,6 +321,7 @@ async function start() {
   house.setRoad(road);
   setSun();
   resize();
+  await house.prepare();
   canvas.addEventListener("pointerdown", () => ($("hint").hidden = true));
 }
 
