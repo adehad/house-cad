@@ -4,6 +4,7 @@ import { airCase, airTour } from "./air.ts";
 import { arrivalsTour } from "./arrivals.ts";
 import { dayTour } from "./day.ts";
 import { daylightTour } from "./daylight.ts";
+import { rainTour } from "./rain.ts";
 import type { Tour } from "./track.ts";
 import { wheelsTour } from "./wheels.ts";
 
@@ -24,6 +25,7 @@ export const TOURS = {
   arrivals: ({ road }) => arrivalsTour(road),
   wheels: ({ road }) => wheelsTour(road),
   daylight: daylightTour,
+  rain: rainTour,
   "air-1": air(0),
   "air-2": air(1),
 } satisfies Record<string, Prepare>;

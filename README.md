@@ -69,6 +69,7 @@ The **Tours** button plays guided rides through the house. Each can be paused, s
 | Two ways in              | `arrivals.ts`       | A guest and the family, each from the street to a seat    |
 | Street to roof on wheels | `wheels.ts`         | A wheelchair user's way to a bedroom and the roof         |
 | Follow the daylight      | `daylight.ts`       | Light through the lantern and high windows into a bedroom |
+| A raindrop's journey     | `rain.ts`           | Water from the solar roof to the tanks and the clay       |
 | Ride the air             | `air.ts`            | Wind down the lantern and through a garden                |
 
 Paths come from `src/plan.ts`, so they follow changes to the plan. Walking routes are searched for among the same floors and obstacles that stop a visitor. The figures for air come from the heat model. Each tour's `note` says which parts are only illustrative.

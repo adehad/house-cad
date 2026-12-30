@@ -1,14 +1,5 @@
 import * as THREE from "three";
-import {
-  HEAD_TANK,
-  PARAPET,
-  ROOF_HOLES,
-  ROOF_TANKS,
-  coreWalls,
-  pillars,
-  shaftWalls,
-  subtract,
-} from "../nav.ts";
+import { HEAD_TANK, PARAPET, ROOF_HOLES, coreWalls, pillars, shaftWalls, subtract } from "../nav.ts";
 import {
   CLAY_BANKS,
   CORES,
@@ -22,6 +13,22 @@ import {
   placeInCore,
   type Rect,
 } from "../plan.ts";
+import {
+  BAY,
+  BAYS,
+  CROSS_PIPE,
+  DOWNPIPE,
+  EAST,
+  FALL,
+  GUTTERS,
+  LOW,
+  NORTH,
+  PANEL,
+  SOUTH,
+  TANKS,
+  WEST,
+  roofAt,
+} from "../solar-roof.ts";
 import type { Box } from "../walls.ts";
 import type { Batch, Corner } from "./batch.ts";
 import type { MaterialName } from "./materials.ts";
@@ -102,29 +109,7 @@ function parapet(b: Batch) {
   }
 }
 
-/** Height of the solar roof over the gutters. */
-const LOW = 3.35;
-const FALL = Math.tan((10 * Math.PI) / 180);
-const OVERHANG = 0.3;
-const COLUMNS = 5;
-const ROWS = 12;
-const PANEL = 1.16;
-const WING = COLUMNS * PANEL;
-const WEST = -OUTER_WALL - OVERHANG;
-const EAST = WIDTH + OUTER_WALL + OVERHANG;
-const NORTH = -OUTER_WALL - OVERHANG;
-const SOUTH = DEPTH + OUTER_WALL + OVERHANG;
-/** The gutters, along the inner edge of each wing. */
-const GUTTERS = [WEST + WING, EAST - WING] as const;
-
-/** Height of the solar roof at x. Both wings fall towards the middle, where the gutters collect rain. */
-const roofAt = (x: number) => LOW + FALL * Math.max(0, GUTTERS[0] - x, x - GUTTERS[1]);
-
-/** Whether a bay already has solar panels. The other bays have slats, which panels can replace later. */
-const hasPanel = (wing: number, row: number) => (row + 2 * wing) % 4 < 2;
-
 function solarRoof(b: Batch) {
-  const deep = (SOUTH - NORTH) / ROWS;
   /** A board that follows the slope between two values of x. */
   const sloping = (m: MaterialName, x0: number, x1: number, y0: number, y1: number, z: number, h: number) => {
     const c = (x: number, y: number, up: number): Corner => [x, roofAt(x) + z + up, y];
@@ -135,22 +120,14 @@ function solarRoof(b: Batch) {
     b.quad(m, c(x0, y0, 0), c(x0, y1, 0), c(x0, y1, h), c(x0, y0, h));
     b.quad(m, c(x1, y0, 0), c(x1, y0, h), c(x1, y1, h), c(x1, y1, 0));
   };
-  for (const wing of [0, 1])
-    for (let row = 0; row < ROWS; row++)
-      for (let column = 0; column < COLUMNS; column++) {
-        const x = (wing ? GUTTERS[1] : WEST) + column * PANEL;
-        const y = NORTH + row * deep;
-        // The lantern stands in place of the bays beside it.
-        const inner = column === (wing ? 0 : COLUMNS - 1);
-        if (inner && y + deep > LANTERN.y - 0.4 && y < LANTERN.y + LANTERN.d + 0.4) continue;
-        if (hasPanel(wing, row)) {
-          sloping("panel", x + 0.01, x + PANEL - 0.01, y + 0.01, y + deep - 0.01, 0, 0.035);
-          sloping("metal", x + 0.01, x + PANEL - 0.01, y + 0.01, y + deep - 0.01, -0.03, 0.028);
-        } else
-          for (let k = 0; k < 7; k++) {
-            const at = x + 0.02 + k * 0.166;
-            b.box("slat", { x: at, y, z: roofAt(at) - 0.05, w: 0.1, d: deep, h: 0.05 });
-          }
+  for (const { x, y, panel } of BAYS)
+    if (panel) {
+      sloping("panel", x + 0.01, x + PANEL - 0.01, y + 0.01, y + BAY - 0.01, 0, 0.035);
+      sloping("metal", x + 0.01, x + PANEL - 0.01, y + 0.01, y + BAY - 0.01, -0.03, 0.028);
+    } else
+      for (let k = 0; k < 7; k++) {
+        const at = x + 0.02 + k * 0.166;
+        b.box("slat", { x: at, y, z: roofAt(at) - 0.05, w: 0.1, d: BAY, h: 0.05 });
       }
 
   const [west, east] = GUTTERS;
@@ -365,7 +342,7 @@ function waterPipes(b: Batch) {
 }
 
 function tanks(b: Batch) {
-  const t = ROOF_TANKS;
+  const v = ([x, y, z]: readonly [number, number, number]) => new THREE.Vector3(x, z, y);
   const pipe = (from: THREE.Vector3, to: THREE.Vector3) => {
     const g = new THREE.CylinderGeometry(0.045, 0.045, from.distanceTo(to), 10);
     g.applyQuaternion(
@@ -374,19 +351,14 @@ function tanks(b: Batch) {
     const m = from.clone().add(to).multiplyScalar(0.5);
     b.add("brass", g.translate(m.x, m.y, m.z));
   };
-  const v = (x: number, z: number, y: number) => new THREE.Vector3(x, z, y);
-  // Rain runs from the east gutter under the lantern to the west one, and on to the tanks.
-  const gutter = LOW - 0.2;
-  const west = GUTTERS[0] + 0.09;
-  const between = (WELLS[0].y + WELLS[0].d + WELLS[1].y) / 2;
-  pipe(v(GUTTERS[1] - 0.09, gutter, between), v(west, gutter - 0.1, between));
-  pipe(v(west, gutter, 8.3), v(west, 2.75, 8.3));
-  pipe(v(west, 2.75, 8.3), v(1, 2.05, 8.3));
-  pipe(v(1, 2.05, 8.3), v(1, 1.5, 8.3));
-  b.box("metal", { x: 0.86, y: 8.15, z: 1.62, w: 0.28, d: 0.3, h: 0.3 });
-  for (const y of [t.y + 0.7, t.y + 2.1]) {
-    b.add("tank", new THREE.CylinderGeometry(0.62, 0.62, 1.05, 28).translate(1, 0.68, y));
-    b.add("tank", new THREE.CylinderGeometry(0.2, 0.62, 0.16, 28).translate(1, 1.28, y));
-    b.box("stone", { x: 0.35, y: y - 0.65, z: 0, w: 1.3, d: 1.3, h: 0.14 });
+  for (const run of [CROSS_PIPE, DOWNPIPE])
+    for (const [i, to] of run.entries()) if (i) pipe(v(run[i - 1]!), v(to));
+  const { x, z, radius, height } = TANKS;
+  const [, inlet] = DOWNPIPE.at(-1)!;
+  b.box("metal", { x: x - 0.14, y: inlet - 0.15, z: 1.62, w: 0.28, d: 0.3, h: 0.3 });
+  for (const y of TANKS.y) {
+    b.add("tank", new THREE.CylinderGeometry(radius, radius, height, 28).translate(x, z, y));
+    b.add("tank", new THREE.CylinderGeometry(0.2, radius, 0.16, 28).translate(x, 1.28, y));
+    b.box("stone", { x: x - 0.65, y: y - 0.65, z: 0, w: 1.3, d: 1.3, h: 0.14 });
   }
 }

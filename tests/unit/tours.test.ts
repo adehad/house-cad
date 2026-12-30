@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { FANS } from "../../src/fittings.ts";
 import {
+  HEAD_TANK,
   ROOF_HOLES,
+  ROOF_TANKS,
   SLAB_HOLES,
   WALKER,
   WHEELCHAIR,
@@ -14,11 +16,13 @@ import {
   type Body,
 } from "../../src/nav.ts";
 import { CORES, DEPTH, FLATS, LANTERN, LANTERN_WALL, ROOF, SLAB, WELLS, WIDTH } from "../../src/plan.ts";
+import { BAY, BAYS, PANEL, roofAt } from "../../src/solar-roof.ts";
 import { simulate, windAtLantern } from "../../src/thermal/simulate.ts";
 import { AIR_HOUR, airCase, airTour } from "../../src/tours/air.ts";
 import { arrivalWalks, arrivalsTour, roomsOn } from "../../src/tours/arrivals.ts";
 import { dayTour } from "../../src/tours/day.ts";
 import { daylightTour } from "../../src/tours/daylight.ts";
+import { rainTour } from "../../src/tours/rain.ts";
 import { trackThrough, type Point } from "../../src/tours/track.ts";
 import { wheelRoutes, wheelsTour } from "../../src/tours/wheels.ts";
 import type { Box } from "../../src/walls.ts";
@@ -32,6 +36,16 @@ const SOLID: Box[] = [
   ...WELLS.flatMap((w) => lift(shaftWalls(w, LANTERN.deck), ROOF)),
   ...CORES.flatMap((c) => lift(coreWalls(c, 2.6), ROOF)),
   ...LANTERN_WALL.map((r) => ({ ...r, z: ROOF + LANTERN.deck, h: LANTERN.top - LANTERN.deck })),
+  ...BAYS.flatMap(({ x, y }) =>
+    Array.from({ length: 8 }, (_, i) => {
+      const [low, high] = [x + (i * PANEL) / 8, x + ((i + 1) * PANEL) / 8]
+        .map(roofAt)
+        .toSorted((a, b) => a - b);
+      return { x: x + (i * PANEL) / 8, y, w: PANEL / 8, d: BAY, z: ROOF + low!, h: high! - low! };
+    }),
+  ),
+  { ...ROOF_TANKS, z: ROOF, h: 1.4 },
+  { ...HEAD_TANK, z: ROOF + LANTERN.top + 0.1, h: 0.5 },
   // Rods of the ceiling fans.
   ...FLATS.flatMap((z) => FANS.map((f) => ({ x: f.x, y: f.y, w: 0, d: 0, z: z + 2.6, h: 1.4 }))),
 ];
@@ -46,7 +60,7 @@ const TOURS = [
     return ([0, 1] as const).map((flat) => ({ road: c.road, ...airTour(c, result, flat) }));
   }),
   ...ROADS.flatMap((road) => [arrivalsTour(road), wheelsTour(road)].map((t) => ({ road, ...t }))),
-  ...[dayTour(), daylightTour()].map((t) => ({ road: "D", ...t })),
+  ...[dayTour(), daylightTour(), rainTour()].map((t) => ({ road: "D", ...t })),
 ];
 
 test("no tour takes the eye into anything solid", () => {
