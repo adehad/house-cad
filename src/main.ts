@@ -181,7 +181,7 @@ async function start() {
     if (moved !== me) return void (me = moved);
     const level = levelOf(me.z);
     if (level === "ground" || level === "roof")
-      return stand(level, level === "roof" ? 9.7 : 6.9, level === "roof" ? 12 : 13.6);
+      return stand(level, level === "roof" ? 9.7 : 6.9, level === "roof" ? 12.7 : 14.3);
     goTo(level, coreAt("whole", me.x, me.y)?.id ?? roomAt(me.x, me.y)?.id ?? "garden");
   }
 
@@ -212,11 +212,11 @@ async function start() {
   }
   $("rooms").append(
     jump("Ground floor garden", "trees", () => {
-      stand("ground", 7.2, 14.6);
+      stand("ground", 7.2, 15.3);
       input.look = { yaw: 0, pitch: -0.05 };
     }),
     jump("Roof", "house", () => {
-      stand("roof", 9.7, 16.8);
+      stand("roof", 9.7, 17.5);
       input.look = { yaw: 0.35, pitch: 0 };
     }),
   );
@@ -256,7 +256,7 @@ async function start() {
       world = buildWorld(road);
       house.setRoad(road);
       heat.setHouse({ road });
-      if (me.z < FLATS[0] - 0.2) stand("ground", 6.9, 13.6);
+      if (me.z < FLATS[0] - 0.2) stand("ground", 6.9, 14.3);
       redraw();
     });
   for (const i of document.querySelectorAll<HTMLInputElement>("input[name=blinds]"))

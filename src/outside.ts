@@ -83,7 +83,7 @@ export const facesNeighbour = (road: Side, o: Opening) =>
   o.kind === "window" && flanks(road).some((side) => openingsOn(side).includes(o));
 
 /** The door of each core onto its own side passage, in the men's core. head is above the core's floor. */
-export const LANE_DOOR = { a: 14.45, b: 15.55, head: 2.35 };
+export const LANE_DOOR = { a: 15.15, b: 16.25, head: 2.35 };
 const RAMP_LENGTH = EDGE_LEVEL * 12;
 
 export type LaneEntry = {
@@ -99,7 +99,7 @@ export type LaneEntry = {
 /** One passage beside the house serves the men's entrance and the other the women's. */
 export function laneEntries(road: Side): LaneEntry[] {
   return CORES.map((core) => {
-    const landing = placeInCore(core, { x: HOUSE.x - 1.45, y: 14.1, w: 1.45, d: 1.8 });
+    const landing = placeInCore(core, { x: HOUSE.x - 1.45, y: 14.8, w: 1.45, d: 1.8 });
     const wall = { x: HOUSE.x, y: LANE_DOOR.a, w: OUTER_WALL, d: LANE_DOOR.b - LANE_DOOR.a };
     const back = road === "B";
     const y = back ? landing.y - RAMP_LENGTH : landing.y + landing.d;

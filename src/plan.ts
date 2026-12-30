@@ -27,7 +27,7 @@ export type Opening = {
 };
 
 export const WIDTH = 13.8;
-export const DEPTH = 19.2;
+export const DEPTH = 20.6;
 export const OUTER_WALL = 0.35;
 export const INNER_WALL = 0.12;
 
@@ -43,42 +43,42 @@ export const FLATS = [3.7, 3.7 + STOREY] as const;
 export const ROOF = 3.7 + 2 * STOREY;
 export const PILLAR = 0.35;
 export const PILLAR_X = [0, 4.8, 10.2, 13.8] as const;
-export const PILLAR_Y = [0, 5, 8.6, 14.2, 19.2] as const;
+export const PILLAR_Y = [0, 5.7, 9.3, 14.9, 20.6] as const;
 
 const rect = (x: number, y: number, w: number, d: number): Rect => ({ x, y, w, d });
 
 export const ROOMS: Room[] = [
   { id: "wc2", name: "WC 2", kind: "wet", rects: [rect(0, 0, 3.3, 2.2)] },
-  { id: "shower", name: "Walk-in shower", kind: "wet", rects: [rect(0, 2.2, 3.3, 2.8)] },
-  { id: "bed1", name: "Bedroom 1", kind: "bed", rects: [rect(0, 5, 3.3, 3.6)] },
-  { id: "bed2", name: "Bedroom 2", kind: "bed", rects: [rect(0, 8.6, 3.3, 3.6)] },
-  { id: "wc1", name: "WC 1", kind: "wet", rects: [rect(0, 12.2, 3.3, 2)] },
-  { id: "hall", name: "Corridor", kind: "hall", rects: [rect(3.3, 0, 1.5, 5)] },
+  { id: "shower", name: "Walk-in shower", kind: "wet", rects: [rect(0, 2.2, 3.3, 3.5)] },
+  { id: "bed1", name: "Bedroom 1", kind: "bed", rects: [rect(0, 5.7, 3.3, 3.6)] },
+  { id: "bed2", name: "Bedroom 2", kind: "bed", rects: [rect(0, 9.3, 3.3, 3.6)] },
+  { id: "wc1", name: "WC 1", kind: "wet", rects: [rect(0, 12.9, 3.3, 2)] },
+  { id: "hall", name: "Corridor", kind: "hall", rects: [rect(3.3, 0, 1.5, 5.7)] },
   {
     id: "main1",
     name: "Main bedroom 1",
     kind: "bed",
-    rects: [rect(6.9, 0, 2.1, 2.4), rect(4.8, 2.4, 4.2, 2.6)],
+    rects: [rect(6.9, 0, 2.1, 2.4), rect(4.8, 2.4, 4.2, 3.3)],
   },
   { id: "ensuite1", name: "Ensuite 1", kind: "wet", rects: [rect(4.8, 0, 2.1, 2.4)] },
-  { id: "womens-core", name: "Women's entrance", kind: "core", rects: [rect(9, 0, 4.8, 5)] },
-  { id: "garden", name: "Winter garden majlis", kind: "garden", rects: [rect(3.3, 5, 6.9, 9.2)] },
-  { id: "main2", name: "Main bedroom 2", kind: "bed", rects: [rect(10.2, 5, 3.6, 3.3)] },
-  { id: "ensuite2", name: "Ensuite 2", kind: "wet", rects: [rect(10.2, 8.3, 3.6, 2.2)] },
+  { id: "womens-core", name: "Women's entrance", kind: "core", rects: [rect(9, 0, 4.8, 5.7)] },
+  { id: "garden", name: "Winter garden majlis", kind: "garden", rects: [rect(3.3, 5.7, 6.9, 9.2)] },
+  { id: "main2", name: "Main bedroom 2", kind: "bed", rects: [rect(10.2, 5.7, 3.6, 3.3)] },
+  { id: "ensuite2", name: "Ensuite 2", kind: "wet", rects: [rect(10.2, 9, 3.6, 2.2)] },
   {
     id: "womens",
     name: "Women's majlis",
     kind: "majlis",
-    rects: [rect(10.2, 10.5, 3.6, 3.7), rect(8.4, 14.2, 3, 2.6)],
+    rects: [rect(10.2, 11.2, 3.6, 3.7), rect(8.4, 14.9, 3, 2.6)],
   },
   {
     id: "kitchen",
     name: "Kitchen",
     kind: "kitchen",
-    rects: [rect(8.4, 16.8, 5.4, 2.4), rect(11.4, 14.2, 2.4, 2.6)],
+    rects: [rect(8.4, 17.5, 5.4, 3.1), rect(11.4, 14.9, 2.4, 2.6)],
   },
-  { id: "mens", name: "Men's majlis", kind: "majlis", rects: [rect(4.8, 14.2, 3.6, 5)] },
-  { id: "mens-core", name: "Men's entrance", kind: "core", rects: [rect(0, 14.2, 4.8, 5)] },
+  { id: "mens", name: "Men's majlis", kind: "majlis", rects: [rect(4.8, 14.9, 3.6, 5.7)] },
+  { id: "mens-core", name: "Men's entrance", kind: "core", rects: [rect(0, 14.9, 4.8, 5.7)] },
 ];
 
 const DOOR_HEAD = 2.1;
@@ -114,67 +114,67 @@ const bedHigh = hole("high", 2.1, HIGH_HEAD);
 const band = hole("high", 2.2, HIGH_HEAD);
 
 export const OPENINGS: Opening[] = [
-  window("womens-window", "x", WIDTH, 10.9, 12.05),
+  window("womens-window", "x", WIDTH, 11.6, 12.75),
   balconyDoor("main1-window", "y", 0, 7.4, 8.7),
   balconyDoor("mens-window", "y", DEPTH, 6.95, 8.2),
   kitchenWindow("kitchen-window-d", "y", DEPTH, 10.5, 11.9),
-  kitchenWindow("kitchen-window-c", "x", WIDTH, 15.2, 16.4),
+  kitchenWindow("kitchen-window-c", "x", WIDTH, 15.9, 17.1),
   window("hall-window", "y", 0, 3.55, 4.55),
   vent("wc2-vent", "x", 0, 0.8, 1.4),
   vent("shower-vent", "x", 0, 3.3, 3.9),
-  vent("wc1-vent", "x", 0, 13.67, 14),
+  vent("wc1-vent", "x", 0, 14.37, 14.7),
   vent("ensuite1-vent", "y", 0, 6.42, 6.82),
-  vent("ensuite2-vent", "x", WIDTH, 9, 9.55),
+  vent("ensuite2-vent", "x", WIDTH, 9.7, 10.25),
 
   high("wc2-high", "x", 0, 0.2, 2),
-  high("shower-high", "x", 0, 2.4, 4.8),
-  bedHigh("bed1-high", "x", 0, 5.2, 8.4),
-  bedHigh("bed2-high", "x", 0, 8.8, 12),
-  high("wc1-high", "x", 0, 12.4, 14),
-  high("mens-core-high", "x", 0, 14.6, 18.9),
+  high("shower-high", "x", 0, 2.4, 5.5),
+  bedHigh("bed1-high", "x", 0, 5.9, 9.1),
+  bedHigh("bed2-high", "x", 0, 9.5, 12.7),
+  high("wc1-high", "x", 0, 13.1, 14.7),
+  high("mens-core-high", "x", 0, 15.3, 20.3),
   high("hall-high", "y", 0, 3.5, 4.6),
   high("ensuite1-high", "y", 0, 5, 6.7),
   high("main1-high", "y", 0, 7.1, 8.8),
-  high("womens-core-high", "x", WIDTH, 0.3, 4.6),
-  bedHigh("main2-high", "x", WIDTH, 5.2, 8.1),
-  high("ensuite2-high", "x", WIDTH, 8.5, 10.3),
-  high("womens-high", "x", WIDTH, 10.7, 14),
-  high("kitchen-high-c", "x", WIDTH, 14.4, 18.9),
+  high("womens-core-high", "x", WIDTH, 0.3, 5.3),
+  bedHigh("main2-high", "x", WIDTH, 5.9, 8.8),
+  high("ensuite2-high", "x", WIDTH, 9.2, 11),
+  high("womens-high", "x", WIDTH, 11.4, 14.7),
+  high("kitchen-high-c", "x", WIDTH, 15.1, 20.3),
   high("kitchen-high-d", "y", DEPTH, 8.7, 13.5),
   high("mens-high", "y", DEPTH, 5, 8.2),
 
-  band("bed1-band", "x", 3.3, 5.2, 8.4),
-  band("bed2-band", "x", 3.3, 8.8, 12),
-  band("main1-band", "y", 5, 5, 8.8),
-  band("main2-band", "x", 10.2, 5.2, 8.1),
-  band("womens-band", "x", 10.2, 10.7, 14),
-  band("mens-band", "y", 14.2, 5.1, 8.2),
-  band("kitchen-band-y", "y", 16.8, 8.6, 11.2),
-  band("kitchen-band-x", "x", 11.4, 14.4, 16.6),
+  band("bed1-band", "x", 3.3, 5.9, 9.1),
+  band("bed2-band", "x", 3.3, 9.5, 12.7),
+  band("main1-band", "y", 5.7, 5, 8.8),
+  band("main2-band", "x", 10.2, 5.9, 8.8),
+  band("womens-band", "x", 10.2, 11.4, 14.7),
+  band("mens-band", "y", 14.9, 5.1, 8.2),
+  band("kitchen-band-y", "y", 17.5, 8.6, 11.2),
+  band("kitchen-band-x", "x", 11.4, 15.1, 17.3),
 
   door("wc2-door", "x", 3.3, 0.7, 1.65),
   door("shower-door", "x", 3.3, 3.1, 4.05),
-  door("bed1-door", "x", 3.3, 7.25, 8.2),
-  door("bed2-door", "x", 3.3, 9, 9.95),
-  door("wc1-door", "y", 14.2, 2.2, 3.15),
+  door("bed1-door", "x", 3.3, 7.95, 8.9),
+  door("bed2-door", "x", 3.3, 9.7, 10.65),
+  door("wc1-door", "y", 14.9, 2.2, 3.15),
   door("main1-door", "x", 4.8, 3.3, 4.25),
   door("ensuite1-door", "y", 2.4, 5.4, 6.35),
-  door("main2-door", "x", 10.2, 7.15, 8.1),
-  door("ensuite2-door", "y", 8.3, 10.6, 11.55),
-  door("hall-garden-door", "y", 5, 3.5, 4.6),
-  split("womens-garden-door", "x", 10.2, 12.5, 13.6),
-  fold("womens-kitchen", "y", 14.2, 11.95, 13.05),
-  fold("mens-kitchen", "x", 8.4, 17.35, 18.55),
+  door("main2-door", "x", 10.2, 7.85, 8.8),
+  door("ensuite2-door", "y", 9, 10.6, 11.55),
+  door("hall-garden-door", "y", 5.7, 3.5, 4.6),
+  split("womens-garden-door", "x", 10.2, 13.2, 14.3),
+  fold("womens-kitchen", "y", 14.9, 11.95, 13.05),
+  fold("mens-kitchen", "x", 8.4, 18.05, 19.25),
 
-  door("mens-core-garden", "y", 14.2, 3.4, 4.45),
-  door("mens-core-majlis", "x", 4.8, 14.45, 15.5),
-  door("womens-core-garden", "y", 5, 9.12, 10.02),
+  door("mens-core-garden", "y", 14.9, 3.4, 4.45),
+  door("mens-core-majlis", "x", 4.8, 15.15, 16.2),
+  door("womens-core-garden", "y", 5.7, 9.12, 10.02),
 ];
 
 /** Straight lines along which air crosses a whole flat. */
 export const BREEZE_PATHS = [
-  { axis: "y", at: 6.2 },
-  { axis: "y", at: 11.6 },
+  { axis: "y", at: 6.9 },
+  { axis: "y", at: 12.3 },
   { axis: "x", at: 8.05 },
 ] as const;
 
@@ -183,13 +183,13 @@ export const BREEZE_PATHS = [
  * floor garden, and above it a walled shaft passes through the upper flat to the roof.
  */
 export const PERGOLA: Rect & { spacing: number; leg: number } = {
-  ...rect(5.55, 6, 2.4, 2.9),
+  ...rect(5.55, 6.7, 2.4, 2.9),
   spacing: 0.08,
   leg: 0.1,
 };
 
 /** Light well over the garden of each flat, the lower one first. */
-export const WELLS: readonly [Rect, Rect] = [PERGOLA, rect(5.55, 10.2, 2.4, 2.8)];
+export const WELLS: readonly [Rect, Rect] = [PERGOLA, rect(5.55, 10.9, 2.4, 2.8)];
 export const SHAFT_WALL = 0.14;
 export const grow = (r: Rect, by: number): Rect => rect(r.x - by, r.y - by, r.w + 2 * by, r.d + 2 * by);
 
@@ -197,9 +197,9 @@ export const grow = (r: Rect, by: number): Rect => rect(r.x - by, r.y - by, r.w 
 export const CLOTH_LIGHT = 0.25;
 
 /** The raised room over both wells that catches wind. deck and top are above the roof floor. */
-export const LANTERN = { ...rect(4.45, 5.1, 4.6, 8.8), deck: 3.55, top: 5 };
+export const LANTERN = { ...rect(4.45, 5.8, 4.6, 8.8), deck: 3.55, top: 5 };
 
-const crossing = 9.48;
+const crossing = 10.18;
 const [lower, upper] = WELLS;
 /** The Z-shaped wall inside the lantern. North of the crossing the lower flat has the wide side, and south of it the upper one. */
 export const LANTERN_WALL: Rect[] = [
@@ -237,10 +237,10 @@ export const CLAY_BANKS: ClayBank[] = [
 ];
 
 /** Where the garden's blind hangs. It closes off the corner by the men's entrance. */
-export const GARDEN_BLIND = { ...rect(3.36, 10.1, 5.5, 4.04), top: 2.42 };
+export const GARDEN_BLIND = { ...rect(3.36, 10.8, 5.5, 4.04), top: 2.42 };
 
 /** Planting on the ground, under the pergola opening. */
-export const GROUND_GARDEN = rect(5.2, 6.6, 4, 5.6);
+export const GROUND_GARDEN = rect(5.2, 7.3, 4, 5.6);
 
 export type Core = {
   id: "mens-core" | "womens-core";
@@ -256,13 +256,13 @@ export const CORES: Core[] = [
 
 /** Parts of the men's core. Pass them through placeInCore for either core. */
 export const CORE_PARTS = {
-  whole: rect(0, 14.2, 4.8, 5),
-  lobby: rect(0, 14.2, 4.8, 1.5),
-  flightUp: rect(1.2, 15.7, 1.2, 2.3),
-  halfLanding: rect(0, 18, 2.4, 1.2),
-  flightBack: rect(0, 15.7, 1.2, 2.3),
-  lift: rect(2.55, 15.7, 2.25, 2.2),
-  store: rect(2.4, 17.9, 2.4, 1.3),
+  whole: rect(0, 14.9, 4.8, 5.7),
+  lobby: rect(0, 14.9, 4.8, 1.5),
+  flightUp: rect(1.2, 16.4, 1.2, 3),
+  halfLanding: rect(0, 19.4, 2.4, 1.2),
+  flightBack: rect(0, 16.4, 1.2, 3),
+  lift: rect(2.55, 16.4, 2.25, 2.2),
+  store: rect(2.4, 18.6, 2.4, 2),
 };
 
 export function placeInCore(core: Core, r: Rect): Rect {
@@ -290,17 +290,17 @@ const BIKES = "Bikes and wheelchairs";
 
 /** Ramps for a house whose road is on the given side. The first one is for bikes and wheelchairs. */
 export const RAMPS: Record<Side, [Ramp, Ramp]> = {
-  A: [ramp("A", BIKES, 11.7, 2), ramp("A", "Car", 1, 3)],
+  A: [ramp("A", BIKES, 12.4, 2), ramp("A", "Car", 1, 3)],
   B: [ramp("B", BIKES, 1.6, 2), ramp("B", "Car", 5.4, 3)],
-  C: [ramp("C", BIKES, 5.8, 2), ramp("C", "Car", 15.2, 3)],
+  C: [ramp("C", BIKES, 6.5, 2), ramp("C", "Car", 15.9, 3)],
   D: [ramp("D", BIKES, 5.5, 2), ramp("D", "Car", 10.5, 3)],
 };
 
 export const CAR_BAY: Record<Side, Rect> = {
   A: rect(0.8, 1.1, 5.2, 2.8),
   B: rect(5.5, 0.9, 2.8, 5.2),
-  C: rect(8, 15.3, 5.2, 2.8),
-  D: rect(10.6, 13.4, 2.8, 5.2),
+  C: rect(8, 16, 5.2, 2.8),
+  D: rect(10.6, 14.1, 2.8, 5.2),
 };
 
 export const OPPOSITE: Record<Side, Side> = { A: "C", C: "A", B: "D", D: "B" };
