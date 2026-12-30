@@ -262,7 +262,6 @@ export function createMaterials() {
   const paving = tiles(4);
   const wetPaving = tiles(2);
   const plank = boards(4, false);
-  const decking = boards(8, true);
   const cloth = relief(0.6, (x, y) => noise(x * 2, y * 2) * 1.6 + (((x >> 1) + (y >> 1)) & 1) * 0.12);
   return {
     earth: std({
@@ -292,10 +291,10 @@ export function createMaterials() {
       normalMap: relief(0.5, wetPaving.height),
       roughness: 0.35,
     }),
-    floor: std({
-      map: coloured(1.6, plain("#a8845c"), decking.shade),
-      normalMap: relief(1.6, decking.height),
-      roughness: 0.6,
+    roomTile: std({
+      map: coloured(1.6, plain("#d8bd97"), paving.shade),
+      normalMap: relief(1.6, paving.height),
+      roughness: 0.45,
     }),
     stone: std({
       map: coloured(2, plain("#bfae93"), (x, y) => noise(x, y) * 0.16 + noise(x * 6, y * 6) * 0.1),
