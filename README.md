@@ -43,9 +43,12 @@ The **Heat** button colours each room by its air temperature and shows air movin
 | Wall, floor and roof layers               | `LAYERS` in `src/thermal/building.ts`                     |
 | Shutters, sun, AC limits and other values | The constants at the top of `src/thermal/simulate.ts`     |
 | Size and number of clay tubes             | `CLAY_BANKS` in `src/plan.ts`                             |
+| How well wet clay cools                   | The constants at the top of `src/thermal/clay.ts`         |
 | Weather stations                          | `STATIONS` in `scripts/weather.py`, then run it with `uv` |
 
-Each room has one air temperature, over an average day of the season that repeats until it settles. The model cannot show a hot layer under a ceiling, and it leaves out humidity and evaporation from clay, plants and pools.
+Each room has one air temperature, over an average day of the season that repeats until it settles. The model cannot show a hot layer under a ceiling, and it leaves out evaporation from plants and pools.
+
+The lantern on the roof catches wind for both gardens and draws it past clay tubes that a tap keeps wet. The model works out how far that cools the air, the water it takes and how the extra damp changes how warm a room feels. No test rig or wind tunnel backs these figures.
 
 Weather is averaged from the typical-year files at [Climate.OneBuilding.org](https://climate.onebuilding.org), for Seiyun in the same valley as Tarim, with Thumrait and Sharurah to compare.
 

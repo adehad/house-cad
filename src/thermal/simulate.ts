@@ -29,7 +29,7 @@ import {
 } from "./building.ts";
 import { Slab } from "./conduction.ts";
 import { FANS } from "../fittings.ts";
-import { bankPasses, bankTowards } from "./clay.ts";
+import { ADDED_VAPOUR, VAPORISE, WET_ABOVE, bankCools, bankPasses, bankTowards, wetBulb } from "./clay.ts";
 import { HEAT_SOURCES, HOOD_HOURS, isOccupied, isOn, type HeatSource } from "./heat.ts";
 import { solve } from "./linear.ts";
 import { DAY_OF_YEAR, STATIONS, atHour, type Season } from "./weather.ts";
@@ -44,6 +44,8 @@ export type Case = {
   /** Air temperature the AC units hold. */
   coolTo: number;
   fans: boolean;
+  /** Whether water runs to the clay tubes in the lantern on hot hours. */
+  clay: boolean;
   road: Side;
   neighbours: boolean;
   sources: HeatSource[];
@@ -121,6 +123,10 @@ export type Result = {
   flows: Flow[][];
   /** Electricity over the day in both flats, kWh. */
   electricity: { cooling: number; fans: number };
+  /** Water that evaporates from the clay over the day for both flats, litres. */
+  water: number;
+  /** Water vapour that the clay adds to the air of each flat at each step, Pa. */
+  damp: [Float32Array, Float32Array];
   /** Heat gained by the whole building over the day as a share of all heat that moved. Near 0 when settled. */
   drift: number;
   days: number;
@@ -173,10 +179,11 @@ function sunlight(c: Case, hour: number) {
 const isNight = (hour: number) => hour >= NIGHT_AIR[0] || hour < NIGHT_AIR[1];
 const isOuterWindow = (gap: Gap) => gap.b === OUTSIDE && (gap.kind === "window" || gap.kind === "high");
 
-function isOpen(c: Case, gap: Gap, hour: number): boolean {
+function isOpen(c: Case, gap: Gap, hour: number, wet: boolean): boolean {
   if (gap.kind === "floor" || gap.kind === "vent") return true;
   if (gap.kind === "door") return false;
-  if (gap.kind === "catcher") return c.windows === "open" || (c.windows === "night" && isNight(hour));
+  if (gap.kind === "catcher")
+    return c.windows === "open" || (c.windows === "night" && (wet || isNight(hour)));
   const cooled = (i: number) => i !== OUTSIDE && COOLED.includes(ZONES[i]!.room);
   if (c.cooling && (cooled(gap.a) || cooled(gap.b))) return false;
   if (!isOuterWindow(gap) || c.windows === "open") return true;
@@ -242,6 +249,7 @@ export function* simulateDays(c: Case): Generator<void, Result> {
     const bearing = Math.atan2(atHour(weather.fromEast, hour), atHour(weather.fromNorth, hour)) / RAD;
     const met = atHour(weather.wind, hour);
     const rho = airDensity(outside);
+    const wet = c.clay && c.windows !== "shut" && outside > WET_ABOVE;
     // Flaps open the end of the lantern that faces the wind.
     const catches = (away: number) => windCoefficient(bearing - away, 1);
     const end = catches(0) > catches(180) ? "north" : "south";
@@ -259,7 +267,9 @@ export function* simulateDays(c: Case): Generator<void, Result> {
       const gap = GAPS[p.gap]!;
       const shut = gap.kind === "door" ? DOOR_GAP : CRACK;
       const whole = gap.kind === "catcher" ? bankPasses(banks[ZONES[gap.a]!.flat]!) / DISCHARGE : gap.area;
-      const area = isOpen(c, gap, hour) ? whole * p.share * CLEAR[gap.kind] * share(c, gap, hour) : shut / 2;
+      const area = isOpen(c, gap, hour, wet)
+        ? whole * p.share * CLEAR[gap.kind] * share(c, gap, hour)
+        : shut / 2;
       return { a: gap.a, b: gap.b, area, z: p.z, wind: wind(gap) };
     });
     const extracts: Extract[] = ZONES.flatMap((z, i) => {
@@ -285,7 +295,7 @@ export function* simulateDays(c: Case): Generator<void, Result> {
         sun[gap.a]! += gap.area * CLOTH_LIGHT * light.level;
         continue;
       }
-      const open = isOpen(c, gap, hour) && share(c, gap, hour) === 1;
+      const open = isOpen(c, gap, hour, wet) && share(c, gap, hour) === 1;
       const blind = c.blinds === "closed" && gap.opening && blindFaces(gap.opening) ? BLIND_SUN : 1;
       const through = (gap.kind === "high" ? SUN_THROUGH_HIGH : SUN_THROUGH)[open ? "open" : "shut"] * blind;
       sun[gap.a]! += gap.area * through * light.on(gap.face, gap.bottom, gap).sun;
@@ -296,7 +306,8 @@ export function* simulateDays(c: Case): Generator<void, Result> {
       const l = light.on(s.face, s.z);
       return l.sun * (s.face === "roof" ? SOAK.roof : SOAK.wall) + l.sky;
     });
-    return { outside, links, extracts, things, fanPower, sun, glass, outerSun };
+    const bulb = wetBulb(outside, atHour(weather.vapour, hour));
+    return { outside, wet, bulb, banks, links, extracts, things, fanPower, sun, glass, outerSun };
   });
 
   let air: Float64Array = new Float64Array(n).fill(start);
@@ -312,6 +323,8 @@ export function* simulateDays(c: Case): Generator<void, Result> {
     gains: [],
     flows: [],
     electricity: { cooling: 0, fans: times.reduce((s, t) => s + (t.fanPower * STEP) / 3.6e6, 0) },
+    water: 0,
+    damp: [new Float32Array(STEPS), new Float32Array(STEPS)],
     drift: 0,
     days: 0,
   };
@@ -323,6 +336,7 @@ export function* simulateDays(c: Case): Generator<void, Result> {
     result.gains = [];
     result.flows = [];
     result.electricity.cooling = 0;
+    result.water = 0;
 
     times.forEach((t, k) => {
       const links = t.links.map((l, i) => {
@@ -350,22 +364,30 @@ export function* simulateDays(c: Case): Generator<void, Result> {
         m[i * n + i]! += store[i]! + t.glass[i]!;
         rhs[i]! += store[i]! * air[i]! + t.glass[i]! * t.outside + t.things[i]!;
       }
+      /** Temperature at which outside air comes in through each link. */
+      const enters = t.links.map(() => t.outside);
       CATCHERS.forEach((i, flat) => {
-        const now = flow![i]! < 0 ? t.outside : air[t.links[i]!.a]!;
+        const kg = -flow![i]!;
+        const caught = kg > 0;
+        if (caught && t.wet) enters[i] = t.outside - bankCools(t.banks[flat]!, kg) * (t.outside - t.bulb);
+        const cooled = t.outside - enters[i]!;
+        result.damp[flat]![k] = ADDED_VAPOUR * cooled;
+        result.water += (Math.max(0, kg) * AIR_HEAT * cooled * STEP) / VAPORISE;
+        const now = caught ? enters[i]! : air[t.links[i]!.a]!;
         shaft[flat] = (shaft[flat]! + now) / 2;
       });
-      const pour = (from: number, to: number, kg: number) => {
+      const pour = (from: number, to: number, kg: number, arrives = t.outside) => {
         if (to === OUTSIDE || kg <= 0) return;
         const c = kg * AIR_HEAT;
         m[to * n + to]! += c;
         if (from === OUTSIDE) {
-          rhs[to]! += c * t.outside;
+          rhs[to]! += c * arrives;
           intake[to]! += kg;
         } else m[to * n + from]! -= c;
       };
       t.links.forEach((l, i) => {
         pour(l.a, l.b, Math.max(0, flow![i]!) + exchange[i]!);
-        pour(l.b, l.a, Math.max(0, -flow![i]!) + exchange[i]!);
+        pour(l.b, l.a, Math.max(0, -flow![i]!) + exchange[i]!, enters[i]);
       });
 
       const steps = SURFACES.map((s, i) => {
@@ -423,7 +445,7 @@ export function* simulateDays(c: Case): Generator<void, Result> {
         moved += g.sun + g.things - g.cooling;
         result.electricity.cooling -= (g.cooling * STEP) / 3.6e6 / COOLING_RATIO;
       });
-      const leaving = outflow(t.links, flow!, exchange, t.extracts, next, t.outside);
+      const leaving = outflow(t.links, flow!, exchange, t.extracts, next, enters);
       gained -= leaving;
 
       for (let i = 0; i < n; i++) {
@@ -463,14 +485,14 @@ function outflow(
   exchange: Float64Array,
   extracts: Extract[],
   air: Float64Array,
-  outside: number,
+  enters: number[],
 ) {
   let watts = 0;
   links.forEach((l, i) => {
     if (l.b !== OUTSIDE) return;
     const out = Math.max(0, flow[i]!) + exchange[i]!;
     const into = Math.max(0, -flow[i]!) + exchange[i]!;
-    watts += AIR_HEAT * (out * air[l.a]! - into * outside);
+    watts += AIR_HEAT * (out * air[l.a]! - into * enters[i]!);
   });
   for (const e of extracts) watts += AIR_HEAT * e.flow * air[e.from]!;
   return watts;
@@ -515,6 +537,7 @@ export const DEFAULT_CASE: Case = {
   cooling: false,
   coolTo: 26,
   fans: true,
+  clay: true,
   road: "D",
   neighbours: true,
   sources: HEAT_SOURCES,

@@ -9,6 +9,7 @@ import {
 } from "../../src/thermal/airflow.ts";
 import { GAPS, LAYERS, SURFACES, ZONES, zoneOf } from "../../src/thermal/building.ts";
 import { effectiveTemperature, underFan } from "../../src/thermal/comfort.ts";
+import { wetBulb } from "../../src/thermal/clay.ts";
 import { Slab } from "../../src/thermal/conduction.ts";
 import { DEFAULT_CASE, STEPS, simulate, type Case } from "../../src/thermal/simulate.ts";
 import { CEILING, DEPTH, WIDTH } from "../../src/plan.ts";
@@ -164,4 +165,21 @@ test("closed blinds stop the breeze from the garden", () => {
       .filter((f) => f.gap.id === "1-bed1-band")
       .reduce((t, f) => t + f.kg, 0);
   expect(through("closed")).toBeLessThan(through("raised") * 0.3);
+}, 30_000);
+
+test("the wet bulb matches a published chart", () => {
+  const vapour = 0.2 * 610.94 * Math.exp((17.625 * 40) / (40 + 243.04));
+  expect(Math.abs(wetBulb(40, vapour) - 22.1)).toBeLessThan(0.7);
+});
+
+test("wet clay cools both gardens, and needs little water in winter", () => {
+  const wet = run();
+  const dry = run({ clay: false });
+  for (const flat of [0, 1]) {
+    const garden = zoneOf(flat, "garden");
+    expect(peak(wet, garden)).toBeLessThan(peak(dry, garden) - 0.5);
+  }
+  expect(wet.water).toBeGreaterThan(20);
+  expect(dry.water).toBe(0);
+  expect(run({ season: "winter" }).water).toBeLessThan(wet.water / 5);
 }, 30_000);

@@ -79,6 +79,10 @@ export class HeatPanel {
       this.setHouse({ cooling: (e.target as HTMLInputElement).checked }),
     );
 
+    $("clay").addEventListener("change", (e) =>
+      this.setHouse({ clay: (e.target as HTMLInputElement).checked }),
+    );
+
     const button = $("heat-button");
     const toggle = (open: boolean) => {
       this.open = open;
@@ -102,7 +106,16 @@ export class HeatPanel {
     change: Partial<
       Pick<
         Case,
-        "season" | "road" | "neighbours" | "station" | "windows" | "cooling" | "coolTo" | "fans" | "blinds"
+        | "season"
+        | "road"
+        | "neighbours"
+        | "station"
+        | "windows"
+        | "cooling"
+        | "coolTo"
+        | "fans"
+        | "clay"
+        | "blinds"
       >
     >,
   ) {
@@ -172,6 +185,9 @@ export class HeatPanel {
     $("heat-now").textContent = r ? degrees(r.air[k * ZONES.length + this.zone]!) : "";
     $("heat-outside").textContent = r ? degrees(r.outside[k]!) : "";
     $("electricity").hidden = !r || !(this.case.cooling || this.case.fans);
+    $("water").textContent = r?.water
+      ? `Water a day from the tap, both flats: about ${(Math.round(r.water / 10) * 10).toFixed(0)} litres.`
+      : "";
     this.showFan(r?.air[k * ZONES.length + this.zone]);
     this.listParts(r?.gains[k]![this.zone]);
     const mark = document.getElementById("heat-mark");
@@ -189,12 +205,12 @@ export class HeatPanel {
   }
 
   private showFan(air: number | undefined) {
-    const { room } = ZONES[this.zone]!;
+    const { room, flat } = ZONES[this.zone]!;
     const shown = air !== undefined && this.case.fans && FANS.some((f) => f.room === room);
     $("heat-feels").hidden = !shown;
     if (!shown) return;
     const day = STATIONS.find((s) => s.id === this.case.station)!.seasons[this.case.season];
-    const felt = underFan(air, atHour(day.vapour, this.hour));
+    const felt = underFan(air, atHour(day.vapour, this.hour) + this.result!.damp[flat][this.step()]!);
     $("heat-feels").textContent = `Feels like ${degrees(felt)} under the fan`;
   }
 
