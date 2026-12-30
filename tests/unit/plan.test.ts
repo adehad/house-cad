@@ -10,10 +10,19 @@ import {
   flanks,
   pergolaViewPasses,
   sightlinePasses,
-  windowsOn,
+  openingsOn,
 } from "../../src/plan.ts";
 import { WALLS } from "../../src/walls.ts";
 import { FURNITURE } from "../../src/furniture.ts";
+import { PRIVATE_TO } from "../../src/blinds.ts";
+import {
+  BALCONY,
+  LEDGE_SLATS,
+  SIDES,
+  edgeDepth,
+  facesNeighbour,
+  leaningSlatPasses,
+} from "../../src/outside.ts";
 
 test("rooms cover the floor once", () => {
   const wrong: string[] = [];
@@ -70,7 +79,8 @@ test("the slat check does find a view when slats are too far apart", () => {
 
 test("the hob is against an outer wall", () => {
   const hob = FURNITURE.find((f) => f.kind === "hob")!;
-  expect(DEPTH - (hob.y + hob.d)).toBeLessThan(0.1);
+  const gaps = [hob.x, hob.y, WIDTH - hob.x - hob.w, DEPTH - hob.y - hob.d];
+  expect(Math.min(...gaps)).toBeLessThan(0.1);
 });
 
 test("no straight view passes the pergola, including across its corners", () => {
@@ -87,15 +97,43 @@ test("no straight view passes the pergola, including across its corners", () => 
   expect(open).toBe(0);
 });
 
-test("no window faces a window of the house next door", () => {
+test("no window people can see out of faces one of the house next door", () => {
   for (const road of ["C", "D"] as const)
     for (const side of flanks(road)) {
       const length = side === "A" || side === "C" ? DEPTH : WIDTH;
-      const own = windowsOn(side);
-      const facing = own.map(([a, b]) => [length - b, length - a] as const);
+      const own = openingsOn(side).filter((o) => o.kind !== "high");
       expect(own.length).toBeGreaterThan(1);
-      for (const [a, b] of own)
-        for (const [c, d] of facing)
-          expect(b <= c || d <= a, `side ${side}: ${a}-${b} faces ${c}-${d}`).toBe(true);
+      for (const o of own)
+        for (const { a, b } of own)
+          expect(o.b <= length - b || length - a <= o.a, `side ${side}: ${o.id} faces ${a}-${b}`).toBe(true);
     }
+});
+
+test("nobody can look into a high window from next door", () => {
+  // From behind it, every view climbs. From next door, a view would have to run level or fall to reach people.
+  for (const o of OPENINGS.filter((o) => o.kind === "high")) expect(o.sill).toBeGreaterThan(PRIVATE_TO);
+  // Every low window over the passage has leaning slats, and those block level and falling views.
+  for (const road of ["C", "D"] as const)
+    for (const side of flanks(road))
+      for (const o of openingsOn(side).filter((o) => o.sill < PRIVATE_TO && o.kind !== "vent"))
+        expect(facesNeighbour(road, o), o.id).toBe(true);
+  for (let slope = 0; slope > -20; slope -= 0.05)
+    for (let i = 0; i < 100; i++)
+      expect(leaningSlatPasses((i / 100) * LEDGE_SLATS.spacing, slope, LEDGE_SLATS)).toBe(false);
+  expect(leaningSlatPasses(0.05, 1, LEDGE_SLATS)).toBe(true);
+});
+
+test("sides beside a neighbour have ledges, and a balcony always has a door", () => {
+  for (const road of ["C", "D"] as const)
+    for (const side of flanks(road)) expect(edgeDepth(road, side)).toBeLessThan(1);
+  expect(SIDES.filter((s) => edgeDepth("D", s) === BALCONY)).toEqual(["B", "D"]);
+});
+
+test("no bedroom window is beside a bed or low enough to need covering", () => {
+  const bedrooms = ROOMS.filter((r) => r.id.startsWith("bed") || r.id === "main2");
+  for (const o of OPENINGS.filter((o) => o.kind === "window"))
+    for (const r of bedrooms.flatMap((b) => b.rects))
+      expect(o.axis === "x" ? contains(r, o.at, (o.a + o.b) / 2) : contains(r, (o.a + o.b) / 2, o.at)).toBe(
+        false,
+      );
 });

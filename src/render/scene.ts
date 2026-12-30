@@ -16,6 +16,7 @@ import { SkyMesh } from "three/addons/objects/SkyMesh.js";
 import { ssao } from "three/addons/tsl/display/SSAONode.js";
 import {
   CEILING,
+  CLOTH_LIGHT,
   DEPTH,
   FLATS,
   OPPOSITE,
@@ -30,19 +31,22 @@ import {
 import { TURNING_RADIUS, turningCircles } from "../audit.ts";
 import { LEVELS, type LevelId } from "../nav.ts";
 import type { Sun } from "../sun.ts";
-import type { Blinds } from "../blinds.ts";
+import { laneEntries } from "../outside.ts";
+import type { Blinds, GardenBlind } from "../blinds.ts";
 import { Batch } from "./batch.ts";
-import { LIGHTS, PASSAGES } from "../fittings.ts";
+import { LIGHTS, PASSAGES, RING_LAMPS } from "../fittings.ts";
 import { BlindView } from "./blinds.ts";
 import { FootLightView } from "./foot-lights.ts";
 import { FanView } from "./fans.ts";
 import { furnishFlat, lampAt } from "./furnish.ts";
 import { HeatView } from "./heat.ts";
-import { LAMP_COLOUR, LightBake, type Lamp } from "./bake.ts";
+import { LAMP_COLOUR, LightBake, type Lamp, type Shading } from "./bake.ts";
 import { HouseLight } from "./house-light.ts";
 import { createMaterials } from "./materials.ts";
 import { loadModels, type Models } from "./models.ts";
-import { buildFlat, buildGround, buildGroundStairs, buildRoof } from "./shell.ts";
+import { buildEaves, buildEdges } from "./edges.ts";
+import { buildRoof } from "./roof.ts";
+import { buildFlat, buildGround, buildLanes } from "./shell.ts";
 import { LANTERNS, buildLandscape, buildPlot } from "./site.ts";
 
 const LAMP_LIGHTS = 8;
@@ -90,29 +94,46 @@ class RoomLight extends THREE.PointLight {
 }
 
 /**
- * By day only passages are lit, since almost no daylight reaches them. Late at night they are
- * left to their foot lights.
+ * By day only the hall and the entrances are lit, since little daylight reaches them. Late at
+ * night all passages are left to their foot lights.
  */
 type LampHours = "day" | "evening" | "late";
 
+/** Strength of each of the four lamps that stand for the garden's light ring, against a ceiling light. */
+const RING_POWER = 0.25;
+
+const lampIsOn = (room: string, hours: LampHours) =>
+  hours === "evening" || (PASSAGES.has(room) ? hours === "day" && room !== "garden" : hours === "late");
+
+/** Lanterns beside the lane doors. */
+const LANE_LANTERNS = laneEntries("D").map(({ core, landing }) => {
+  const [x, y] = [landing.x + landing.w / 2, landing.y + landing.d / 2];
+  return new THREE.Vector3(core.turned ? x - 0.3 : x + 0.3, 2.35, y);
+});
+
 const lampsOn = (hours: LampHours): Lamp[] => [
-  ...(hours === "day" ? [] : LANTERNS.map(lantern)),
-  ...FLATS.flatMap((base) =>
-    LIGHTS.filter((l) => hours === "evening" || PASSAGES.has(l.room) === (hours === "day")).map((l) => {
-      const [x, y] = lampAt(l);
-      const edge = 0.03;
-      return {
-        at: new THREE.Vector3(x, base + l.z - (l.faces ? 0 : 0.12), y),
-        power: LAMP,
-        rooms: ROOMS.find((r) => r.id === l.room)!.rects.map(
-          (r) =>
-            new THREE.Box3(
-              new THREE.Vector3(r.x - edge, base - edge, r.y - edge),
-              new THREE.Vector3(r.x + r.w + edge, base + CEILING + edge, r.y + r.d + edge),
-            ),
-        ),
-      };
-    }),
+  ...(hours === "day" ? [] : [...LANTERNS, ...LANE_LANTERNS].map(lantern)),
+  ...FLATS.flatMap((base, flat) =>
+    [
+      ...LIGHTS.map((l) => ({ ...l, power: LAMP })),
+      ...RING_LAMPS[flat]!.map((l) => ({ ...l, power: LAMP * RING_POWER })),
+    ]
+      .filter((l) => lampIsOn(l.room, hours))
+      .map((l) => {
+        const [x, y] = lampAt(l);
+        const edge = 0.03;
+        return {
+          at: new THREE.Vector3(x, base + l.z - (l.faces ? 0 : 0.12), y),
+          power: l.power,
+          rooms: ROOMS.find((r) => r.id === l.room)!.rects.map(
+            (r) =>
+              new THREE.Box3(
+                new THREE.Vector3(r.x - edge, base - edge, r.y - edge),
+                new THREE.Vector3(r.x + r.w + edge, base + CEILING + edge, r.y + r.d + edge),
+              ),
+          ),
+        };
+      }),
   ),
 ];
 
@@ -120,7 +141,7 @@ const lantern = (at: THREE.Vector3): Lamp => ({
   at,
   power: LAMP * 0.6,
   rooms: [
-    new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(WIDTH + 1, FLATS[0] - SLAB, DEPTH + 1)),
+    new THREE.Box3(new THREE.Vector3(-2, 0, -2), new THREE.Vector3(WIDTH + 2, FLATS[0] - SLAB, DEPTH + 2)),
   ],
 });
 
@@ -149,7 +170,9 @@ export class HouseScene {
   private readonly lamps: RoomLight[] = [];
   private readonly bake: LightBake;
   private readonly light: HouseLight;
-  private shownBlinds: Blinds = "private";
+  private readonly shading: Shading = { blinds: "raised", garden: "cloth", road: "D" };
+  /** Balconies, ledges and eaves, which move when the road does. */
+  private edges: { on: THREE.Group; shape: THREE.Group }[] = [];
   private plot = new THREE.Group();
   private neighbours = new THREE.Group();
   private neighboursShown = true;
@@ -180,14 +203,12 @@ export class HouseScene {
     renderer.shadowMap.enabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.levels = {
-      ground: this.group((b) => {
-        buildGround(b);
-        buildGroundStairs(b);
-      }, 0),
-      flat1: this.flat(FLATS[0]),
-      flat2: this.flat(FLATS[1]),
+      ground: this.group(buildGround, 0),
+      flat1: this.flat(0),
+      flat2: this.flat(1),
       roof: this.group(buildRoof, ROOF),
     };
+    this.showBlinds();
     for (const [i, level] of [this.levels.flat1, this.levels.flat2].entries())
       for (const extra of [this.heat, this.fans, this.blinds, this.footLights]) level.add(extra.flats[i]!);
     this.scene.add(...Object.values(this.levels), this.sunLight, this.sunLight.target);
@@ -277,10 +298,31 @@ export class HouseScene {
     return b.build(this.materials, this.models);
   }
 
-  private flat(base: number): THREE.Group {
-    const both = new THREE.Group();
-    both.add(this.group(buildFlat, base), this.group(furnishFlat, base));
-    return both;
+  /** A flat's own parts come first, so that the houses next door and the light bake can take only those. */
+  private flat(flat: 0 | 1): THREE.Group {
+    return new THREE.Group().add(
+      this.group((b) => buildFlat(b, flat), FLATS[flat]),
+      this.group((b) => furnishFlat(b, flat), FLATS[flat]),
+    );
+  }
+
+  /** Rebuilds what surrounds the flats and the roof. */
+  private buildEdges(road: RoadSide) {
+    for (const { on, shape } of this.edges) {
+      dispose(shape);
+      on.remove(shape);
+    }
+    const { flat1, flat2, roof } = this.levels;
+    const edge = (on: THREE.Object3D, fill: (b: Batch, road: Side) => void, base: number) => {
+      const shape = this.group((b) => fill(b, road), base);
+      on.add(shape);
+      return { on: on as THREE.Group, shape };
+    };
+    this.edges = [
+      edge(flat1.children[0]!, buildEdges, FLATS[0]),
+      edge(flat2.children[0]!, buildEdges, FLATS[1]),
+      edge(roof, buildEaves, ROOF),
+    ];
   }
 
   private addCircles() {
@@ -293,8 +335,8 @@ export class HouseScene {
       opacity: 0.35,
       depthWrite: false,
     });
-    for (const z of FLATS)
-      for (const t of turningCircles()) {
+    for (const [flat, z] of FLATS.entries())
+      for (const t of turningCircles(flat as 0 | 1)) {
         const mark = new THREE.Group();
         mark.add(new THREE.Mesh(ring, line), new THREE.Mesh(disc, fill));
         mark.position.set(t.x, z + 0.025, t.y);
@@ -308,11 +350,17 @@ export class HouseScene {
   setRoad(road: RoadSide) {
     dispose(this.plot);
     this.scene.remove(this.plot, this.neighbours);
+    this.shading.road = road;
+    this.buildEdges(road);
     this.plot = this.group((b) => {
       buildPlot(b, road);
+      buildLanes(b, road);
       buildLandscape(b, road);
     }, 0);
-    const turnedPlot = this.group((b) => buildPlot(b, OPPOSITE[road]), 0);
+    const turnedPlot = this.group((b) => {
+      buildPlot(b, OPPOSITE[road]);
+      buildLanes(b, OPPOSITE[road]);
+    }, 0);
     this.neighbours = new THREE.Group();
     for (const k of [-1, 1]) {
       const house = new THREE.Group();
@@ -357,9 +405,19 @@ export class HouseScene {
   }
 
   setBlinds(state: Blinds) {
-    this.blinds.set(state);
-    this.shownBlinds = state;
+    this.shading.blinds = state;
+    this.showBlinds();
     this.reshape();
+  }
+
+  setGardenBlind(kind: GardenBlind) {
+    this.shading.garden = kind;
+    this.showBlinds();
+    this.reshape();
+  }
+
+  private showBlinds() {
+    this.blinds.set(this.shading.blinds, this.shading.garden);
   }
 
   /** late is when the household sleeps and passages keep only their foot lights. */
@@ -397,12 +455,18 @@ export class HouseScene {
     this.scene
       .fog!.color.copy(this.ground.color)
       .lerp(new THREE.Color("#a9c4e6").multiplyScalar(SKY_LIGHT * day), 0.5);
+    // Daylight on the lantern's cloth, of which a share comes out below.
+    const { cloth } = this.materials;
+    cloth.emissive.copy(this.sunLight.color);
+    cloth.emissiveIntensity =
+      CLOTH_LIGHT * ((this.sunLight.intensity * Math.max(0, direction.y)) / Math.PI + SKY_LIGHT * day);
     this.drawSky();
     this.bake.setSun(this.sunLight);
 
     const hours: LampHours = late ? "late" : this.night > 0.35 ? "evening" : "day";
     this.light.night.value = THREE.MathUtils.smoothstep(this.night, 0.35, 0.9);
     this.materials.glow.emissiveIntensity = hours === "day" ? 0 : SHADE;
+    this.materials.gardenGlow.emissiveIntensity = hours === "evening" ? SHADE : 0;
     this.materials.passageGlow.emissiveIntensity = hours === "late" ? 0 : SHADE;
     this.footLights.dim(this.night * (late ? 0.9 : 0.55));
     this.sunLight.shadow.needsUpdate = true;
@@ -429,7 +493,7 @@ export class HouseScene {
     );
     return this.bake.step(
       [...solids, this.plot, ...(this.neighboursShown ? [this.neighbours] : [])],
-      this.shownBlinds,
+      this.shading,
     );
   }
 

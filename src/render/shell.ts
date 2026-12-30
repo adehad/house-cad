@@ -1,18 +1,21 @@
-import { PRIVATE_TO, blindFaces } from "../blinds.ts";
 import * as THREE from "three";
 import {
   CEILING,
   CORES,
   CORE_PARTS,
   DEPTH,
+  EDGE_LEVEL,
   FLATS,
+  OPENINGS,
   OUTER_WALL,
   PERGOLA,
-  ROOF,
   ROOMS,
   SLAB,
   STOREY,
+  WELLS,
   WIDTH,
+  grow,
+  isBalconyDoor,
   pergolaRings,
   placeInCore,
   ringInset,
@@ -21,17 +24,20 @@ import {
   type Opening,
   type Rect,
   type RoomKind,
+  type Side,
 } from "../plan.ts";
-import { PARAPET, ROOF_TANKS, SLAB_HOLES, coreInner, coreWalls, pillars, subtract } from "../nav.ts";
-import { WALLS, across, solidParts, type Box, type Wall } from "../walls.ts";
+import { LIGHT_RING } from "../fittings.ts";
 import { FURNITURE } from "../furniture.ts";
-import { Batch, type Corner } from "./batch.ts";
+import { CLIMBS, SLAB_HOLES, coreInner, coreWalls, pillars, shaftWalls, subtract } from "../nav.ts";
+import { HOUSE, LANE_DOOR, laneEntries } from "../outside.ts";
+import { WALLS, across, solidParts, type Box, type Wall } from "../walls.ts";
+import type { Batch, Corner } from "./batch.ts";
 import type { MaterialName } from "./materials.ts";
 
 const SKIN = 0.025;
 
 /** Maps wall coordinates to the plan: along the wall, across it, and up. */
-function onWall(w: Wall) {
+export function onWall(w: Wall) {
   return {
     box(along: number, length: number, depth: number, thick: number, z: number, h: number): Box {
       return w.axis === "x"
@@ -74,58 +80,96 @@ function windowUnit(b: Batch, w: Wall, o: Opening) {
   for (const [a, l, z, h] of [
     [o.a, bar, o.sill, o.head - o.sill],
     [o.b - bar, bar, o.sill, o.head - o.sill],
-    [o.a, length, o.sill, bar],
+    ...(isBalconyDoor(o) ? [] : [[o.a, length, o.sill, bar] as const]),
     [o.a, length, o.head - bar, bar],
   ] as const)
     b.box("timber", p.box(a, l, middle - 0.05, 0.1, z, h));
-
-  const slatDepth = outerFace - out * 0.24;
-  const top = Math.min(PRIVATE_TO, o.head);
-  for (let z = o.sill + 0.02; z < top - 0.05; z += PERGOLA.spacing) {
-    const leg = PERGOLA.leg;
-    const d = [slatDepth, slatDepth + out * leg, slatDepth + out * 2 * leg] as const;
-    const at = (depth: number, up: number, along: number) => p.corner(along, depth, z + up);
-    b.quad("slat", at(d[0], leg, o.a), at(d[0], leg, o.b), at(d[1], 0, o.b), at(d[1], 0, o.a));
-    b.quad("slat", at(d[1], 0, o.a), at(d[1], 0, o.b), at(d[2], leg, o.b), at(d[2], leg, o.a));
-  }
-  if (o.head > PRIVATE_TO)
-    b.quad(
-      "lattice",
-      p.corner(o.a, slatDepth, PRIVATE_TO),
-      p.corner(o.b, slatDepth, PRIVATE_TO),
-      p.corner(o.b, slatDepth, o.head),
-      p.corner(o.a, slatDepth, o.head),
-    );
+  if (isBalconyDoor(o)) balconyLeaves(b, w, o, middle);
 
   const trim = 0.14;
   const face = out < 0 ? outerFace - 0.04 : outerFace;
   b.box("plaster", p.box(o.a - trim, trim, face, 0.04, o.sill - trim, o.head - o.sill + trim));
   b.box("plaster", p.box(o.b, trim, face, 0.04, o.sill - trim, o.head - o.sill + trim));
-  b.box("plaster", p.box(o.a, length, face, 0.04, o.sill - trim, trim));
+  if (!isBalconyDoor(o)) b.box("plaster", p.box(o.a, length, face, 0.04, o.sill - trim, trim));
   b.box("plaster", p.box(o.a - trim, length + 2 * trim, face, 0.04, o.head, 0.09));
 
   if (o.kind !== "window" || roomAt(...insidePoint(w, o))?.kind === "hall") return;
   const c = (o.a + o.b) / 2;
-  b.box("ceramic", p.box(c - 0.42, 0.84, out < 0 ? innerFace : innerFace - 0.21, 0.21, 2.42, 0.29));
-  b.box("dark", p.box(c - 0.38, 0.76, out < 0 ? innerFace + 0.2 : innerFace - 0.215, 0.015, 2.43, 0.05));
+  indoorUnit(b, w.axis, innerFace, out < 0 ? 1 : -1, c);
   outdoorUnit(b, p, c, outerFace, out);
+}
+
+/** Glazed leaves of a balcony door, folded back in pairs against each side of the opening. */
+function balconyLeaves(b: Batch, w: Wall, o: Opening, from: number) {
+  const p = onWall(w);
+  const wide = (o.b - o.a) / 4 - 0.02;
+  const rail = 0.06;
+  const h = o.head - o.sill - 0.08;
+  const depth = (away: number, thick: number) => (w.outward < 0 ? from - away - thick : from + away);
+  for (const along of [o.a + 0.06, o.a + 0.11, o.b - 0.15, o.b - 0.1]) {
+    const piece = (m: MaterialName, away: number, l: number, z: number, height: number) =>
+      b.box(
+        m,
+        p.box(along + (m === "glass" ? 0.015 : 0), m === "glass" ? 0.01 : 0.04, depth(away, l), l, z, height),
+      );
+    for (const away of [0.05, 0.05 + wide - rail]) piece("timber", away, rail, o.sill, h);
+    for (const z of [o.sill, o.sill + 0.7, o.sill + h - rail]) piece("timber", 0.05, wide, z, rail);
+    piece("glass", 0.05, wide, o.sill, h);
+  }
+}
+
+/** Indoor half of a split AC unit. at is the face of the wall it hangs on, and into points into the room. */
+function indoorUnit(b: Batch, axis: "x" | "y", at: number, into: 1 | -1, along: number) {
+  const box = (from: number, length: number, away: number, thick: number, z: number, h: number): Box => {
+    const depth = into > 0 ? at + away : at - away - thick;
+    return axis === "x"
+      ? { x: depth, y: from, z, w: thick, d: length, h }
+      : { x: from, y: depth, z, w: length, d: thick, h };
+  };
+  b.box("ceramic", box(along - 0.42, 0.84, 0, 0.21, 2.42, 0.29));
+  b.box("dark", box(along - 0.38, 0.76, 0.2, 0.015, 2.43, 0.05));
+}
+
+/** Units of the bedrooms whose only windows are high. Their outdoor halves stand on the ledges. */
+function bedroomUnits(b: Batch) {
+  indoorUnit(b, "y", 5.06, 1, 2.6);
+  indoorUnit(b, "y", 12.14, -1, 2.6);
+  indoorUnit(b, "y", 5.06, 1, 10.85);
+}
+
+/** A row of double-glazed casements between timber mullions, above eye level. */
+function highWindow(b: Batch, w: Wall, o: Opening) {
+  const p = onWall(w);
+  const [lo, hi] = across(w);
+  const middle = (lo + hi) / 2;
+  const length = o.b - o.a;
+  const panes = Math.max(1, Math.round(length / 0.8));
+  const bar = 0.05;
+  const frame = (a: number, l: number, z: number, h: number) =>
+    b.box("timber", p.box(a, l, middle - 0.03, 0.06, z, h));
+  for (let i = 0; i <= panes; i++) frame(o.a + (i * (length - bar)) / panes, bar, o.sill, o.head - o.sill);
+  frame(o.a, length, o.sill, bar);
+  frame(o.a, length, o.head - bar, bar);
 }
 
 /** Outdoor AC unit behind a star screen, open at the top. */
 function outdoorUnit(b: Batch, p: ReturnType<typeof onWall>, c: number, face: number, out: number) {
   const depth = (from: number, thick: number) => (out < 0 ? face - from - thick : face + from);
-  b.box("tank", p.box(c - 0.4, 0.8, depth(0.05, 0.28), 0.28, 2.42, 0.52));
-  b.box("timber", p.box(c - 0.52, 1.04, depth(0, 0.42), 0.42, 2.34, 0.05));
-  for (const end of [-0.52, 0.48]) b.box("timber", p.box(c + end, 0.04, depth(0, 0.42), 0.42, 2.39, 0.64));
+  const low = 2.3;
+  const top = 2.88;
+  b.box("tank", p.box(c - 0.4, 0.8, depth(0.05, 0.28), 0.28, low + 0.05, 0.5));
+  b.box("timber", p.box(c - 0.52, 1.04, depth(0, 0.42), 0.42, low, 0.05));
+  for (const end of [-0.52, 0.48])
+    b.box("timber", p.box(c + end, 0.04, depth(0, 0.42), 0.42, low + 0.05, top - low - 0.05));
   const front = face + out * 0.4;
   b.quad(
     "lattice",
-    p.corner(c - 0.5, front, 2.39),
-    p.corner(c + 0.5, front, 2.39),
-    p.corner(c + 0.5, front, 2.99),
-    p.corner(c - 0.5, front, 2.99),
+    p.corner(c - 0.5, front, low + 0.05),
+    p.corner(c + 0.5, front, low + 0.05),
+    p.corner(c + 0.5, front, top),
+    p.corner(c - 0.5, front, top),
   );
-  b.box("timber", p.box(c - 0.52, 1.04, depth(0.38, 0.04), 0.04, 2.99, 0.04));
+  b.box("timber", p.box(c - 0.52, 1.04, depth(0.38, 0.04), 0.04, top, 0.04));
 }
 
 const insidePoint = (w: Wall, o: Opening): [number, number] => {
@@ -145,20 +189,6 @@ function innerUnit(b: Batch, w: Wall, o: Opening) {
   b.box("timber", p.box(o.b, lintel, from, t, foot, o.head + lintel - foot));
   b.box("timber", p.box(o.a, length, from, t, o.head, lintel));
 
-  if (o.kind === "inner-window") {
-    b.box("timber", p.box(o.a, length, from, t, o.sill - 0.04, 0.06));
-    // A blind fills the middle of the wall, so its lattice moves to the public side.
-    const screen = w.at - blindFaces(o) * 0.07;
-    b.box("timber", p.box((o.a + o.b) / 2 - 0.02, 0.04, screen - 0.02, 0.04, o.sill, o.head - o.sill));
-    b.quad(
-      "lattice",
-      p.corner(o.a, screen, o.sill),
-      p.corner(o.b, screen, o.sill),
-      p.corner(o.b, screen, o.sill + 0.7),
-      p.corner(o.a, screen, o.sill + 0.7),
-    );
-    return;
-  }
   if (o.kind === "fold") {
     const panels = Math.max(4, Math.round(length / 0.55));
     const width = Math.min(0.52, length / panels);
@@ -170,12 +200,11 @@ function innerUnit(b: Batch, w: Wall, o: Opening) {
   }
   // Leaves stand open at a right angle, on the side the door swings to.
   const low = w.axis === "x" ? roomAt(w.at - 0.1, (o.a + o.b) / 2) : roomAt((o.a + o.b) / 2, w.at - 0.1);
-  const out = low?.kind === "wet" || (w.axis === "x" && low?.kind === "hall") ? 1 : -1;
+  const out = low?.kind === "wet" || low?.kind === "hall" ? 1 : -1;
   const wet = low?.kind === "wet" || o.id.startsWith("ensuite");
   const leaf = (z: number, h: number) => {
     if (wet && w.axis === "x") {
-      const spare = o.id === "wc1-door" ? o.a - length - 0.02 : o.b + 0.02;
-      b.box("timber", p.box(spare, length, w.at + 0.1, 0.045, z, h));
+      b.box("timber", p.box(o.b + 0.02, length, w.at + 0.1, 0.045, z, h));
       return;
     }
     const start = out > 0 ? w.at + 0.08 : w.at - 0.08 - length;
@@ -213,14 +242,8 @@ function plasterSkins(b: Batch, wall: Wall) {
   }
 }
 
-function slabs(b: Batch) {
-  const outline: Rect = {
-    x: -OUTER_WALL,
-    y: -OUTER_WALL,
-    w: WIDTH + 2 * OUTER_WALL,
-    d: DEPTH + 2 * OUTER_WALL,
-  };
-  for (const r of subtract(outline, SLAB_HOLES)) b.box("room", { ...r, z: -SLAB, h: SLAB - 0.02 });
+export function slabs(b: Batch, holes: Rect[] = SLAB_HOLES) {
+  for (const r of subtract(HOUSE, holes)) b.box("room", { ...r, z: -SLAB, h: SLAB - 0.02 });
   for (const core of CORES) b.box("room", { ...placeInCore(core, CORE_PARTS.lift), z: -0.1, h: 0.1 });
 }
 
@@ -255,12 +278,14 @@ function pergola(b: Batch) {
     }
 }
 
-function flight(b: Batch, core: Core, height: number) {
+/** Stairs of one storey, from a height above the batch's base. */
+function flight(b: Batch, core: Core, from: number, height: number) {
   const { flightUp, flightBack, halfLanding } = CORE_PARTS;
   const steps = 10;
   const run = flightUp.d / steps;
   const rise = height / 2 / steps;
-  const place = (r: Rect, z: number, h: number) => b.box("stone", { ...placeInCore(core, r), z, h });
+  const place = (r: Rect, z: number, h: number) =>
+    b.box("stone", { ...placeInCore(core, r), z: from + z, h });
   for (let i = 0; i < steps; i++) {
     place({ ...flightUp, y: flightUp.y + i * run, d: run }, i * rise - 0.12, rise + 0.12);
     place(
@@ -272,7 +297,7 @@ function flight(b: Batch, core: Core, height: number) {
   place(halfLanding, height / 2 - 0.15, 0.15);
 }
 
-function coreFittings(b: Batch, core: Core, height: number) {
+export function coreFittings(b: Batch, core: Core, height: number) {
   for (const box of coreInner(core, height)) b.box("room", box);
   const { lift } = CORE_PARTS;
   const at = (r: Rect, z: number, h: number, m: MaterialName) => b.box(m, { ...placeInCore(core, r), z, h });
@@ -298,34 +323,88 @@ function facadeBands(b: Batch) {
   }
 }
 
-/** One flat's walls, floors and fittings that stay the same on both levels. */
-export function buildFlat(b: Batch) {
+/** The parts of one flat that stay the same whichever side the road is on. */
+export function buildFlat(b: Batch, flat: 0 | 1) {
   slabs(b);
   floorFinish(b);
-  pergola(b);
+  if (flat) shaft(b);
+  else pergola(b);
+  lightRing(b, WELLS[flat]);
+  foldingPanels(b);
+  carvedWall(b);
+  bedroomUnits(b);
   facadeBands(b);
   for (const wall of WALLS) {
     for (const part of solidParts(wall, CEILING)) b.box(wall.outward ? "earth" : "room", snug(part));
     plasterSkins(b, wall);
     for (const o of wall.openings)
-      if (o.kind === "window" || o.kind === "vent") windowUnit(b, wall, o);
+      if (o.kind === "high") highWindow(b, wall, o);
+      else if (o.kind === "window" || o.kind === "vent") windowUnit(b, wall, o);
       else innerUnit(b, wall, o);
   }
   for (const p of pillars(CEILING)) b.box("plaster", p);
   for (const core of CORES) {
     coreFittings(b, core, STOREY);
-    flight(b, core, STOREY);
+    flight(b, core, 0, STOREY);
   }
   ducts(b);
   coreArches(b);
 }
 
 const hob = FURNITURE.find((f) => f.kind === "hob")!;
-const HOOD_DUCT: Rect = { x: hob.x + hob.w / 2 - 0.2, y: DEPTH + OUTER_WALL, w: 0.4, d: 0.28 };
+export const HOOD_DUCT: Rect = { x: WIDTH + OUTER_WALL, y: hob.y + hob.d / 2 - 0.2, w: 0.28, d: 0.4 };
 
-/** Arched panels on the blank outer walls of the stair cores. */
+/** The lower flat's light well on its way through the upper flat, with carved lime plaster on its faces. */
+function shaft(b: Batch) {
+  for (const s of shaftWalls(PERGOLA, CEILING)) {
+    b.box("plaster", { ...s, z: -SLAB, h: STOREY });
+    b.box("carved", { ...grow(s, 0.015), z: 0.95, h: 2.2 });
+  }
+}
+
+/** Carved lime plaster on the garden's north wall. */
+function carvedWall(b: Batch) {
+  b.box("carved", { x: 5, y: 5.06, z: 0.55, w: 3.9, d: 0.02, h: 1.55 });
+}
+
+/** A ring hung under the light well. One strip faces up to the ceiling and shaft, and a thin one shows below. */
+function lightRing(b: Batch, well: Rect) {
+  const { inner, outer, drop } = LIGHT_RING;
+  const z = CEILING - drop;
+  const ring = (m: MaterialName, from: number, to: number, at: number, h: number) => {
+    for (const r of subtract(grow(well, to), [grow(well, from)])) b.box(m, { ...r, z: at, h });
+  };
+  ring("timber", inner, outer, z, 0.03);
+  ring("timber", outer - 0.02, outer, z, 0.08);
+  ring("timber", inner, inner + 0.02, z, 0.08);
+  ring("gardenGlow", 0.13, 0.17, z + 0.035, 0.01);
+  ring("gardenGlow", 0.14, 0.18, z - 0.006, 0.008);
+  const rods = grow(well, 0.155);
+  for (const x of [rods.x, rods.x + rods.w])
+    for (const y of [rods.y, rods.y + rods.d])
+      b.box("brass", { x, y, z: z + 0.03, w: 0.012, d: 0.012, h: drop - 0.03 });
+}
+
+/** Closed folding panels under the band window between the garden and the men's majlis. */
+function foldingPanels(b: Batch) {
+  const o = OPENINGS.find((o) => o.id === "mens-band")!;
+  const panels = 6;
+  const wide = (o.b - o.a) / panels;
+  for (let i = 0; i < panels; i++)
+    for (const y of [o.at - 0.1, o.at + 0.07]) {
+      const x = o.a + i * wide;
+      b.box("timber", { x: x + 0.01, y, z: 0, w: wide - 0.02, d: 0.03, h: o.sill - 0.05 });
+      for (const [z, h] of [
+        [0.15, 0.6],
+        [0.9, 1.1],
+      ] as const)
+        b.box("cabinet", { x: x + 0.09, y: y - 0.008, z, w: wide - 0.18, d: 0.046, h });
+    }
+}
+
+/** Lattice arches on the outer walls of the stair cores, lit from behind at night. */
 function coreArches(b: Batch) {
-  const width = 1.25;
+  const width = 0.95;
   const frame = 0.14;
   for (const core of CORES)
     for (const [axis, at, centres] of [
@@ -355,21 +434,16 @@ function coreArches(b: Batch) {
           -0.035,
         );
         b.add("plaster", stand(rim, axis, face, along, 0.35));
-        const panel = new THREE.ExtrudeGeometry(
-          new THREE.Shape(pointedArch(width, 1.45, 0.8).getPoints(16)),
-          {
-            depth: 0.03,
-            bevelEnabled: false,
-          },
-        ).translate(0, 0, -0.015);
-        b.add("tile", stand(panel, axis, line + out * (OUTER_WALL + 0.005), along, 0.38));
+        const panel = new THREE.ShapeGeometry(new THREE.Shape(pointedArch(width, 1.45, 0.8).getPoints(16)));
+        b.add("glow", stand(panel.clone(), axis, line + out * (OUTER_WALL + 0.004), along, 0.38));
+        b.add("lattice", stand(panel, axis, line + out * (OUTER_WALL + 0.05), along, 0.38));
       }
 }
 
 function ducts(b: Batch) {
   b.box("plaster", { ...HOOD_DUCT, z: -SLAB, h: STOREY });
-  b.box("metal", { x: hob.x, y: DEPTH - 0.5, z: 1.65, w: hob.w, d: 0.5, h: 0.12 });
-  b.box("metal", { x: hob.x + 0.22, y: DEPTH - 0.32, z: 1.77, w: hob.w - 0.44, d: 0.32, h: CEILING - 1.77 });
+  b.box("metal", { x: WIDTH - 0.5, y: hob.y, z: 1.65, w: 0.5, d: hob.d, h: 0.12 });
+  b.box("metal", { x: WIDTH - 0.32, y: hob.y + 0.22, z: 1.77, w: 0.32, d: hob.d - 0.44, h: 1.1 });
 }
 
 const FINISH: Record<RoomKind, MaterialName> = {
@@ -434,167 +508,50 @@ export function buildGround(b: Batch) {
   ] as const)
     for (const [a, c] of spans) arch("y", y, a, c);
   for (const core of CORES) {
-    for (const w of coreWalls(core, height)) b.box("earth", w);
+    for (const w of coreWalls(core, height, true)) b.box("earth", w);
     coreFittings(b, core, height);
+    laneDoor(b, core);
+    flight(b, core, CLIMBS[0][0], CLIMBS[0][1] - CLIMBS[0][0]);
   }
 }
 
-/** The first storey of stairs starts at the ground floor's edge level. */
-export function buildGroundStairs(b: Batch) {
-  for (const core of CORES) flight(b, core, STOREY);
-}
-
-export function buildRoof(b: Batch) {
-  slabs(b);
-  for (const r of subtract({ x: 0, y: 0, w: WIDTH, d: DEPTH }, SLAB_HOLES))
-    b.box("stone", { ...r, z: -0.02, h: 0.02 });
-  pergola(b);
-  const o = OUTER_WALL;
-  const parapet: Box[] = [
-    { x: -o, y: -o, z: 0, w: WIDTH + 2 * o, d: o, h: PARAPET },
-    { x: -o, y: DEPTH, z: 0, w: WIDTH + 2 * o, d: o, h: PARAPET },
-    { x: -o, y: 0, z: 0, w: o, d: DEPTH, h: PARAPET },
-    { x: WIDTH, y: 0, z: 0, w: o, d: DEPTH, h: PARAPET },
-  ];
-  for (const p of parapet) {
-    b.box("earth", p);
-    b.box("plaster", { x: p.x - 0.04, y: p.y - 0.04, z: PARAPET, w: p.w + 0.08, d: p.d + 0.08, h: 0.1 });
-    const alongX = p.w > p.d;
-    const length = alongX ? p.w : p.d;
-    const count = Math.round(length / 0.9);
-    for (let i = 0; i <= count; i++) {
-      const at = (i / count) * (length - 0.36);
-      for (const [k, h] of [
-        [0, 0.16],
-        [0.08, 0.32],
-        [0.14, 0.46],
-      ] as const) {
-        const size = 0.36 - 2 * k;
-        b.box(
-          "plaster",
-          alongX
-            ? { x: p.x + at + k, y: p.y + 0.07, z: PARAPET + 0.1, w: size, d: 0.2, h }
-            : { x: p.x + 0.07, y: p.y + at + k, z: PARAPET + 0.1, w: 0.2, d: size, h },
-        );
-      }
-    }
+/** The front door of a core on its own side passage, open, between two lanterns. */
+function laneDoor(b: Batch, core: Core) {
+  const put = (m: MaterialName, x: number, y: number, z: number, w: number, d: number, h: number) =>
+    b.box(m, { ...placeInCore(core, { x, y, w, d }), z, h });
+  const { a, b: end, head } = LANE_DOOR;
+  const face = HOUSE.x;
+  const top = EDGE_LEVEL + head;
+  for (const y of [a - 0.27, end]) put("plaster", face - 0.12, y, 0, 0.12, 0.27, top + 0.2);
+  put("plaster", face - 0.16, a - 0.35, top, 0.16, end - a + 0.7, 0.4);
+  const leaf: MaterialName = core.turned ? "cabinet" : "timber";
+  for (const y of [a + 0.01, end - 0.07]) {
+    put(leaf, 0, y, EDGE_LEVEL + 0.02, 0.54, 0.06, head - 0.04);
+    for (let i = 0; i < 4; i++) put("brass", 0.24, y - 0.01, EDGE_LEVEL + 0.32 + i * 0.56, 0.06, 0.08, 0.06);
   }
-  for (const p of pillars(STOREY)) {
-    b.box("plaster", p);
-    b.box("plaster", {
-      x: p.x - 0.07,
-      y: p.y - 0.07,
-      z: STOREY - 0.12,
-      w: p.w + 0.14,
-      d: p.d + 0.14,
-      h: 0.12,
-    });
-  }
-  for (const core of CORES) {
-    for (const w of coreWalls(core, 2.6)) b.box("earth", w);
-    coreFittings(b, core, 2.6);
-    const lid = placeInCore(core, { x: -0.45, y: 14.05, w: 5.3, d: 5.6 });
-    b.box("plaster", { ...lid, z: 2.6, h: 0.16 });
-    b.box("timber", { ...placeInCore(core, { x: 1.2, y: 15.66, w: 1.2, d: 0.06 }), z: 0, h: 1.05 });
-  }
-  curb(b);
-  gardenRoof(b);
-  tanks(b);
-  b.box("plaster", { ...HOOD_DUCT, z: -SLAB, h: PARAPET + 1.3 });
-  b.box("metal", {
-    x: HOOD_DUCT.x - 0.05,
-    y: HOOD_DUCT.y - 0.05,
-    z: PARAPET + 1.05,
-    w: 0.5,
-    d: 0.38,
-    h: 0.1,
-  });
-  for (const [x, y] of [
-    [0.3, 0.4],
-    [0.3, 4.4],
-    [0.3, 13.4],
-    [5.2, 0.3],
-    [13.2, 9.2],
-  ] as const) {
-    b.box("plaster", { x, y, z: 0, w: 0.3, d: 0.3, h: 1.4 });
-    b.box("metal", { x: x - 0.05, y: y - 0.05, z: 1.4, w: 0.4, d: 0.4, h: 0.06 });
+  for (const y of [a - 0.5, end + 0.34]) {
+    put("brass", face - 0.3, y, 2.2, 0.16, 0.16, 0.34);
+    put("glow", face - 0.29, y + 0.01, 2.24, 0.14, 0.14, 0.26);
   }
 }
 
-function curb(b: Batch) {
-  const { x, y, w, d } = PERGOLA;
-  const t = 0.2;
-  for (const r of subtract({ x: x - t, y: y - t, w: w + 2 * t, d: d + 2 * t }, [PERGOLA]))
-    b.box("plaster", { ...r, z: 0, h: 0.6 });
-}
-
-const GARDEN_ROOF: Rect = { x: 4.1, y: 4.3, w: 6.8, d: 10.6 };
-const GUTTER_Z = 2.72;
-const EAVES_Z = 3.12;
-
-/** Two slopes that fall to a gutter along the middle, open on all four sides. */
-function gardenRoof(b: Batch) {
-  const { x, y, w, d } = GARDEN_ROOF;
-  const mid = x + w / 2;
-  for (const [edge, gutter] of [
-    [x, mid - 0.12],
-    [x + w, mid + 0.12],
-  ] as const) {
-    const flat = (z: number): [Corner, Corner, Corner, Corner] => [
-      [edge, EAVES_Z + z, y],
-      [gutter, GUTTER_Z + z, y],
-      [gutter, GUTTER_Z + z, y + d],
-      [edge, EAVES_Z + z, y + d],
-    ];
-    const top = flat(0.09);
-    const under = flat(0);
-    b.quad("plaster", ...(edge < mid ? ([...top].reverse() as typeof top) : top));
-    b.quad("timber", ...(edge < mid ? under : ([...under].reverse() as typeof under)));
-    const fascia = edge < mid ? edge - 0.05 : edge;
-    b.box("timber", { x: fascia, y, z: EAVES_Z - 0.12, w: 0.05, d, h: 0.26 });
-  }
-  b.box("brass", { x: mid - 0.13, y, z: GUTTER_Z - 0.08, w: 0.26, d, h: 0.1 });
-  for (const by of [5, 8.6, 14.2])
-    b.box("timber", { x: 4.4, y: by - 0.08, z: GUTTER_Z - 0.26, w: 6.2, d: 0.16, h: 0.18 });
-  for (let i = 1; i < 12; i++) {
-    const ry = y + (d * i) / 12;
-    for (const [edge, side] of [
-      [x, -1],
-      [x + w, 1],
-    ] as const) {
-      const g = new THREE.BoxGeometry(w / 2, 0.08, 0.06);
-      g.rotateZ(side * Math.atan2(EAVES_Z - GUTTER_Z, w / 2));
-      g.translate((edge + mid) / 2, (EAVES_Z + GUTTER_Z) / 2 - 0.05, ry);
-      b.add("timber", g);
+/** Landings and ramps from the side passages up to the lane doors. */
+export function buildLanes(b: Batch, road: Side) {
+  for (const { landing, threshold, ramp, back } of laneEntries(road)) {
+    b.box("stone", { ...landing, z: 0, h: EDGE_LEVEL });
+    b.box("stone", { ...threshold, z: 0, h: EDGE_LEVEL });
+    if (!ramp) continue;
+    const { x, y, w, d } = ramp;
+    const [near, far] = back ? [0, EDGE_LEVEL] : [EDGE_LEVEL, 0];
+    b.quad("road", [x, far, y + d], [x + w, far, y + d], [x + w, near, y], [x, near, y]);
+    for (const side of [x, x + w]) {
+      const c: [Corner, Corner, Corner] = [
+        [side, near, y],
+        [side, far, y + d],
+        [side, 0, back ? y + d : y],
+      ];
+      b.quad("stone", c[0], c[1], c[2], c[2]);
+      b.quad("stone", c[2], c[1], c[0], c[0]);
     }
   }
 }
-
-function tanks(b: Batch) {
-  const t = ROOF_TANKS;
-  const mid = GARDEN_ROOF.x + GARDEN_ROOF.w / 2;
-  const pipe = (from: THREE.Vector3, to: THREE.Vector3) => {
-    const g = new THREE.CylinderGeometry(0.045, 0.045, from.distanceTo(to), 10);
-    g.applyQuaternion(
-      new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize()),
-    );
-    const m = from.clone().add(to).multiplyScalar(0.5);
-    b.add("brass", g.translate(m.x, m.y, m.z));
-  };
-  const v = (x: number, z: number, y: number) => new THREE.Vector3(x, z, y);
-  pipe(v(mid, GUTTER_Z - 0.06, 8.45), v(4.8, GUTTER_Z - 0.3, 8.45));
-  pipe(v(4.8, GUTTER_Z - 0.3, 8.45), v(1, 2.05, 8.45));
-  pipe(v(1, 2.05, 8.45), v(1, 1.5, 8.45));
-  b.box("metal", { x: 0.86, y: 8.3, z: 1.62, w: 0.28, d: 0.3, h: 0.3 });
-  for (const y of [t.y + 0.7, t.y + 2.1]) {
-    b.add("tank", new THREE.CylinderGeometry(0.62, 0.62, 1.05, 28).translate(1, 0.68, y));
-    b.add("tank", new THREE.CylinderGeometry(0.2, 0.62, 0.16, 28).translate(1, 1.28, y));
-    b.box("stone", { x: 0.35, y: y - 0.65, z: 0, w: 1.3, d: 1.3, h: 0.14 });
-  }
-  for (const x of [t.x - 0.1, t.x + t.w + 0.1])
-    for (const y of [t.y - 0.1, t.y + t.d]) b.box("timber", { x, y, z: 0, w: 0.1, d: 0.1, h: 2.3 });
-  for (let y = t.y - 0.3; y < t.y + t.d + 0.3; y += 0.14)
-    b.box("timber", { x: t.x - 0.3, y, z: 2.3, w: t.w + 0.8, d: 0.09, h: 0.06 });
-}
-
-export const LEVEL_BASE = { ground: 0, flat1: FLATS[0], flat2: FLATS[1], roof: ROOF } as const;

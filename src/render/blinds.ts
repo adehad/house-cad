@@ -1,81 +1,99 @@
 import * as THREE from "three/webgpu";
-import { BLINDS, BLIND_SLATS, PRIVATE_TO, blindFaces, type Blinds } from "../blinds.ts";
-import { FLATS, OPENINGS, roomAt, type Opening } from "../plan.ts";
+import { BLINDS, blindFaces, type Blinds, type GardenBlind } from "../blinds.ts";
+import { FLATS, GARDEN_BLIND, type Opening } from "../plan.ts";
 import { Batch, type Corner } from "./batch.ts";
 import type { Materials } from "./materials.ts";
 
-const corner = (o: Opening, along: number, away: number, z: number): Corner =>
-  o.axis === "x" ? [o.at + away, z, along] : [along, z, o.at + away];
-
-const box = (b: Batch, o: Opening, from: number, thick: number, z: number, h: number) => {
-  const [a, length] = [o.a + 0.01, o.b - o.a - 0.02];
-  b.box(
-    "blind",
-    o.axis === "x"
-      ? { x: o.at + from, y: a, z, w: thick, d: length, h }
-      : { x: a, y: o.at + from, z, w: length, d: thick, h },
-  );
-};
-
-function slats(b: Batch, o: Opening) {
-  const { spacing, leg } = BLIND_SLATS;
-  for (let z = o.sill; z < PRIVATE_TO; z += spacing) {
-    const line = (away: number, up: number) =>
-      [corner(o, o.a, away, z + up), corner(o, o.b, away, z + up)] as const;
-    const [a0, b0] = line(-leg, leg);
-    const [a1, b1] = line(0, 0);
-    const [a2, b2] = line(leg, leg);
-    b.quad("blind", a0, b0, b1, a1);
-    b.quad("blind", a1, b1, b2, a2);
-  }
-}
-
-/** Distance from an outer window's inside face at which its own blind hangs. */
+/** Distance from a wall's face at which a blind hangs. */
 const HANG = 0.03;
 
+/** A closed blind on the inside of an opening. */
 function shut(b: Batch, o: Opening) {
-  const inward = blindFaces(o) || (o.at === 0 ? 1 : -1);
-  const face = o.kind === "inner-window" ? inward * 0.05 : -inward * HANG;
-  for (let z = o.sill; z < o.head - 0.01; z += 0.05) box(b, o, face - 0.006, 0.012, z, 0.046);
+  const inward = blindFaces(o);
+  const outer = o.at === 0 || (inward < 0 && o.kind === "window");
+  const face = inward * (outer ? HANG : 0.06 + HANG);
+  const [from, length] = [o.a + 0.01, o.b - o.a - 0.02];
+  for (let z = o.sill; z < o.head - 0.01; z += 0.05)
+    b.box(
+      "blind",
+      o.axis === "x"
+        ? { x: o.at + face, y: from, z, w: 0.012, d: length, h: 0.046 }
+        : { x: from, y: o.at + face, z, w: length, d: 0.012, h: 0.046 },
+    );
 }
 
-/** Blinds in every position, of which one shows at a time. */
+const { x, y, w, d, top } = GARDEN_BLIND;
+
+function track(b: Batch) {
+  b.box("timber", { x, y: y - 0.04, z: top, w: w + 0.04, d: 0.08, h: 0.1 });
+  b.box("timber", { x: x + w - 0.04, y, z: top, w: 0.08, d, h: 0.1 });
+}
+
+/** A curtain in soft folds along a line. */
+function folds(b: Batch, along: number, spot: (at: number, off: number) => [number, number], width = 0.24) {
+  const count = Math.ceil((along / width) * 10);
+  for (let i = 0; i < count; i++) {
+    const at = (k: number, z: number): Corner => {
+      const [px, py] = spot((k / count) * along, Math.sin((k / 10) * 2 * Math.PI) * 0.05);
+      return [px, z, py];
+    };
+    b.quad("curtain", at(i, 0.04), at(i + 1, 0.04), at(i + 1, top), at(i, top));
+  }
+}
+
+const drawn: Record<GardenBlind, (b: Batch) => void> = {
+  cloth(b) {
+    folds(b, w, (at, off) => [x + at, y + off]);
+    folds(b, d, (at, off) => [x + w + off, y + at]);
+  },
+  timber(b) {
+    for (let z = 0.06; z < top - 0.02; z += 0.06) {
+      b.box("slat", { x, y: y - 0.018, z, w, d: 0.035, h: 0.056 });
+      b.box("slat", { x: x + w - 0.018, y, z, w: 0.035, d, h: 0.056 });
+    }
+  },
+};
+
+const opened: Record<GardenBlind, (b: Batch) => void> = {
+  // The curtain gathers at the south end of its track.
+  cloth: (b) => folds(b, 0.6, (at, off) => [x + w + off * 1.6, y + d - 0.6 + at], 0.08),
+  timber(b) {
+    b.box("slat", { x, y: y - 0.05, z: top - 0.2, w, d: 0.1, h: 0.2 });
+    b.box("slat", { x: x + w - 0.05, y, z: top - 0.2, w: 0.1, d, h: 0.2 });
+  },
+};
+
+/** Blinds in every position, of which the chosen ones show. */
 export class BlindView {
   readonly flats: readonly [THREE.Group, THREE.Group];
-  private readonly sets: { state: Blinds; group: THREE.Group }[] = [];
+  private readonly parts: { group: THREE.Group; shows: (state: Blinds, garden: GardenBlind) => boolean }[] =
+    [];
 
   constructor(materials: Materials) {
-    const outer = OPENINGS.filter((o) => o.kind === "window" && indoorRoom(o) !== "hall");
-    const build = (state: Blinds, base: number) => {
-      const b = new Batch(base);
-      if (state === "private") for (const o of BLINDS) slats(b, o);
-      if (state === "closed") for (const o of [...BLINDS, ...outer]) shut(b, o);
-      for (const o of state === "closed" ? [] : BLINDS)
-        box(
-          b,
-          o,
-          -0.045,
-          0.09,
-          o.head - (state === "raised" ? 0.12 : 0.04),
-          state === "raised" ? 0.12 : 0.04,
-        );
-      const group = b.build(materials);
-      this.sets.push({ state, group });
-      return group;
+    const flat = (base: number) => {
+      const all = new THREE.Group();
+      const part = (fill: (b: Batch) => void, shows: (state: Blinds, garden: GardenBlind) => boolean) => {
+        const b = new Batch(base);
+        fill(b);
+        const group = b.build(materials);
+        this.parts.push({ group, shows });
+        all.add(group);
+      };
+      part(track, () => true);
+      part(
+        (b) => BLINDS.forEach((o) => shut(b, o)),
+        (state) => state === "closed",
+      );
+      for (const kind of ["cloth", "timber"] as const) {
+        part(drawn[kind], (state, garden) => state !== "raised" && garden === kind);
+        part(opened[kind], (state, garden) => state === "raised" && garden === kind);
+      }
+      return all;
     };
-    const flat = (base: number) =>
-      new THREE.Group().add(...(["raised", "private", "closed"] as const).map((s) => build(s, base)));
     this.flats = [flat(FLATS[0]), flat(FLATS[1])];
-    this.set("private");
   }
 
-  set(state: Blinds) {
-    for (const s of this.sets) s.group.visible = s.state === state;
+  set(state: Blinds, garden: GardenBlind) {
+    for (const p of this.parts) p.group.visible = p.shows(state, garden);
   }
 }
-
-const indoorRoom = (o: Opening) => {
-  const middle = (o.a + o.b) / 2;
-  const inside = o.at + (o.at === 0 ? 0.05 : -0.05);
-  return (o.axis === "x" ? roomAt(inside, middle) : roomAt(middle, inside))?.kind;
-};

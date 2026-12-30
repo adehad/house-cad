@@ -22,6 +22,15 @@ bun run dev
 
 `src/plan.ts` holds the rooms, openings, levels and pillars. Walls, collisions, access checks and the 3D view all follow from it. Furniture is in `src/furniture.ts`, and ceiling fans and lights are in `src/fittings.ts`. Foot lights and blinds place themselves from the walls and windows, by the rules in `src/fittings.ts` and `src/blinds.ts`.
 
+Some parts depend on which side faces the road, so they are worked out rather than drawn:
+
+| Part                                         | Rule                                                       | File                 |
+| -------------------------------------------- | ---------------------------------------------------------- | -------------------- |
+| Balconies                                    | On the road and rear sides, where a room has a door to one | `src/outside.ts`     |
+| Ledges with leaning slats                    | On every other side, with slats in front of the neighbours | `src/outside.ts`     |
+| Side passages, one for men and one for women | From each entrance to the road                             | `src/outside.ts`     |
+| Solar panels, slats and the wind catcher     | Over the whole roof, sloping in to two gutters             | `src/render/roof.ts` |
+
 Trees, plants, vehicles and bathroom fittings are models in `src/models/`. All are CC0, and `src/models/SOURCES.md` records where each came from.
 
 ## Heat and air
@@ -33,9 +42,10 @@ The **Heat** button colours each room by its air temperature and shows air movin
 | People, cooking and equipment             | `src/thermal/heat.ts`, or the watts in the panel          |
 | Wall, floor and roof layers               | `LAYERS` in `src/thermal/building.ts`                     |
 | Shutters, sun, AC limits and other values | The constants at the top of `src/thermal/simulate.ts`     |
+| Size and number of clay tubes             | `CLAY_BANKS` in `src/plan.ts`                             |
 | Weather stations                          | `STATIONS` in `scripts/weather.py`, then run it with `uv` |
 
-Each room has one air temperature, over an average day of the season that repeats until it settles. The model cannot show a hot layer under a ceiling, and it leaves out humidity and evaporation from plants and water.
+Each room has one air temperature, over an average day of the season that repeats until it settles. The model cannot show a hot layer under a ceiling, and it leaves out humidity and evaporation from clay, plants and pools.
 
 Weather is averaged from the typical-year files at [Climate.OneBuilding.org](https://climate.onebuilding.org), for Seiyun in the same valley as Tarim, with Thumrait and Sharurah to compare.
 

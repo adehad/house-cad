@@ -6,6 +6,7 @@ import {
   DEPTH,
   EDGE_LEVEL,
   FLATS,
+  LANTERN,
   OUTER_WALL,
   PERGOLA,
   PILLAR,
@@ -13,17 +14,30 @@ import {
   PILLAR_Y,
   RAMPS,
   ROOF,
-  STOREY,
+  SHAFT_WALL,
+  SLAB,
+  WELLS,
   WIDTH,
   contains,
   groundLevel,
+  grow,
   placeInCore,
   type Core,
   type Ramp,
   type Rect,
   type Side,
 } from "./plan.ts";
-import { FURNITURE } from "./furniture.ts";
+import { furnitureOf } from "./furniture.ts";
+import {
+  BALCONY,
+  LANE_DOOR,
+  balconies,
+  balconyRails,
+  laneEntries,
+  laneRampHeight,
+  onSide,
+  sideLength,
+} from "./outside.ts";
 import { WALLS, solidParts, type Box } from "./walls.ts";
 
 export type LevelId = "ground" | "flat1" | "flat2" | "roof";
@@ -67,7 +81,7 @@ export function subtract(area: Rect, holes: Rect[]): Rect[] {
 
 const STAIR_WELL: Rect = { x: 0, y: 15.7, w: 2.4, d: 3.5 };
 
-/** Openings in every slab above the ground. */
+/** Openings in the floor of each flat. */
 export const SLAB_HOLES: Rect[] = [
   PERGOLA,
   ...CORES.flatMap((c) => [placeInCore(c, STAIR_WELL), placeInCore(c, CORE_PARTS.lift)]),
@@ -77,14 +91,34 @@ export const rampHeight = (r: Ramp, x: number, y: number) =>
   EDGE_LEVEL *
   { A: (x - r.x) / r.w, B: (y - r.y) / r.d, C: 1 - (x - r.x) / r.w, D: 1 - (y - r.y) / r.d }[r.side];
 
-/** Walls around a core where no flat walls exist, on the ground and on the roof. */
-export function coreWalls(core: Core, height: number): Box[] {
+export const ROOF_HOLES: Rect[] = [...SLAB_HOLES, WELLS[1]];
+
+/** Each flight of stairs from floor to floor. */
+export const CLIMBS = [
+  [EDGE_LEVEL, FLATS[0]],
+  [FLATS[0], FLATS[1]],
+  [FLATS[1], ROOF],
+] as const;
+
+/** Walls around a well, from the floor of the storey they stand in. */
+export const shaftWalls = (well: Rect, height: number): Box[] =>
+  subtract(grow(well, SHAFT_WALL), [well]).map((r) => ({ ...r, z: 0, h: height }));
+
+/** Walls around a core where no flat walls exist, on the ground and on the roof. The ground floor has a lane door. */
+export function coreWalls(core: Core, height: number, laneDoor = false): Box[] {
   const t = OUTER_WALL;
   const doorA = 3.4;
   const doorB = 4.45;
   const head = 2.2;
+  const sill = EDGE_LEVEL + LANE_DOOR.head;
   const parts: Box[] = [
-    { x: -t, y: 14.2, z: 0, w: t, d: 5 + t, h: height },
+    ...(laneDoor
+      ? [
+          { x: -t, y: 14.2, z: 0, w: t, d: LANE_DOOR.a - 14.2, h: height },
+          { x: -t, y: LANE_DOOR.b, z: 0, w: t, d: DEPTH + t - LANE_DOOR.b, h: height },
+          { x: -t, y: LANE_DOOR.a, z: sill, w: t, d: LANE_DOOR.b - LANE_DOOR.a, h: height - sill },
+        ]
+      : [{ x: -t, y: 14.2, z: 0, w: t, d: 5 + t, h: height }]),
     { x: 0, y: DEPTH, z: 0, w: 4.8, d: t, h: height },
     { x: 4.65, y: 14.35, z: 0, w: 0.15, d: 4.85, h: height },
     { x: 0, y: 14.2, z: 0, w: doorA, d: 0.15, h: height },
@@ -109,11 +143,12 @@ export function coreInner(core: Core, height: number): Box[] {
 }
 
 /** Walls, pillars and furniture of one flat, with heights from its floor. */
-export function flatObstacles(): Box[] {
+export function flatObstacles(flat: 0 | 1): Box[] {
   return [
     ...WALLS.flatMap((w) => solidParts(w, CEILING)),
     ...pillars(CEILING),
-    ...FURNITURE,
+    ...furnitureOf(flat),
+    ...(flat ? shaftWalls(PERGOLA, CEILING) : []),
     ...CORES.flatMap((c) => coreInner(c, CEILING)),
   ];
 }
@@ -173,25 +208,32 @@ export function buildWorld(road: Side): World {
     { rect: whole, height: groundLevel },
     ...RAMPS[road].map((r) => ({ rect: r, height: (x: number, y: number) => rampHeight(r, x, y) })),
   ];
+  for (const e of laneEntries(road)) {
+    surfaces.push(flat(e.landing, EDGE_LEVEL), flat(e.threshold, EDGE_LEVEL));
+    if (e.ramp) surfaces.push({ rect: e.ramp, height: (_x, y) => laneRampHeight(e, y) });
+  }
+  for (const z of FLATS)
+    for (const side of balconies(road))
+      surfaces.push(flat(onSide(side, 0, sideLength(side), -OUTER_WALL, OUTER_WALL + BALCONY), z));
   for (const z of [...FLATS, ROOF]) {
-    for (const r of subtract(whole, SLAB_HOLES)) surfaces.push(flat(r, z));
+    for (const r of subtract(whole, z === ROOF ? ROOF_HOLES : SLAB_HOLES)) surfaces.push(flat(r, z));
     for (const core of CORES) surfaces.push(flat(placeInCore(core, CORE_PARTS.lift), z));
   }
   for (const core of CORES)
-    for (const top of [...FLATS, ROOF]) {
-      const base = top - STOREY;
+    for (const [base, top] of CLIMBS) {
+      const half = (top - base) / 2;
       const { flightUp, flightBack, halfLanding } = CORE_PARTS;
       const along = (y: number) => ((core.turned ? DEPTH - y : y) - flightUp.y) / flightUp.d;
       surfaces.push(
         {
           rect: placeInCore(core, flightUp),
-          height: (_x, y) => base + (STOREY / 2) * along(y),
+          height: (_x, y) => base + half * along(y),
           stairs: true,
         },
-        { rect: placeInCore(core, halfLanding), height: () => base + STOREY / 2, stairs: true },
+        { rect: placeInCore(core, halfLanding), height: () => base + half, stairs: true },
         {
           rect: placeInCore(core, flightBack),
-          height: (_x, y) => top - (STOREY / 2) * along(y),
+          height: (_x, y) => top - half * along(y),
           stairs: true,
         },
       );
@@ -204,21 +246,23 @@ export function buildWorld(road: Side): World {
     { x: -OUTER_WALL, y: 0, z: 0, w: OUTER_WALL, d: DEPTH, h: PARAPET },
     { x: WIDTH, y: 0, z: 0, w: OUTER_WALL, d: DEPTH, h: PARAPET },
   ];
-  const groundHeight = FLATS[0] - 0.3;
+  const groundHeight = FLATS[0] - SLAB;
+  const { rails, screens } = balconyRails(road);
   const obstacles: Box[] = [
-    ...FLATS.flatMap((z) => lift(flatObstacles(), z)),
+    ...FLATS.flatMap((z, flat) => lift([...flatObstacles(flat as 0 | 1), ...rails, ...screens], z)),
     ...CORES.flatMap((c) => [
-      ...coreWalls(c, groundHeight),
+      ...coreWalls(c, groundHeight, true),
       ...coreInner(c, groundHeight),
       ...lift(coreWalls(c, 2.6), ROOF),
       ...lift(coreInner(c, 2.6), ROOF),
       ...lift([{ ...placeInCore(c, { x: 1.2, y: 15.65, w: 1.2, d: 0.1 }), z: 0, h: 1.1 }], ROOF),
     ]),
     ...pillars(groundHeight),
-    ...lift(pillars(STOREY), ROOF),
+    ...lift(pillars(LANTERN.deck), ROOF),
     ...lift(parapet, ROOF),
-    { x: PERGOLA.x - 0.2, y: PERGOLA.y - 0.2, w: PERGOLA.w + 0.4, d: PERGOLA.d + 0.4, z: ROOF, h: 0.6 },
+    ...WELLS.flatMap((w) => lift(shaftWalls(w, LANTERN.deck), ROOF)),
     { ...ROOF_TANKS, z: ROOF, h: 1.6 },
+    { ...HEAD_TANK, z: ROOF, h: LANTERN.top },
     ...edgePlanting(road).map((r) => ({ ...r, z: 0, h: 0.8 })),
     ...BIKE_BAYS.map((r) => ({ ...r, z: 0, h: 1.4 })),
     { ...inset(CAR_BAY[road], 0.4), z: 0, h: 1.7 },
@@ -228,6 +272,8 @@ export function buildWorld(road: Side): World {
 
 /** The tanks stand on the side A pillar line, clear of both stair cores. */
 export const ROOF_TANKS: Rect = { x: 0.3, y: 7.2, w: 1.4, d: 2.8 };
+/** A small tank on a stand beside the lantern, high enough to feed its clay tubes. */
+export const HEAD_TANK: Rect = { x: 3.8, y: 9.1, w: 0.5, d: 0.8 };
 
 const inset = (r: Rect, k: number): Rect => ({ x: r.x + k, y: r.y + k, w: r.w - 2 * k, d: r.d - 2 * k });
 

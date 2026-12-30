@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { CEILING, PERGOLA } from "../plan.ts";
+import { CEILING, PERGOLA, ROOMS } from "../plan.ts";
 import { BLADES, FANS, FOOT_LIGHTS, LIGHTS, PASSAGES, type Light } from "../fittings.ts";
-import { FURNITURE, type Furniture } from "../furniture.ts";
+import { furnitureOf, type Furniture } from "../furniture.ts";
 import { Batch } from "./batch.ts";
 import type { MaterialName } from "./materials.ts";
 
@@ -190,6 +190,30 @@ const draw: Record<Furniture["kind"], (b: Batch, f: Furniture) => void> = {
       );
     }
   },
+  tree(b, f) {
+    b.box("plaster", f, 0.015);
+    b.box("soil", { x: f.x + 0.04, y: f.y + 0.04, w: f.w - 0.08, d: f.d - 0.08, z: f.h, h: 0.01 });
+    b.model("tree", f.x + f.w / 2, f.y + f.d / 2, f.h - 0.03, f.x * 2 + f.y, 0.5);
+  },
+  pool(b, f) {
+    const rim = 0.12;
+    b.box("tile", { ...f, h: f.h - 0.05 });
+    for (const [x, y, w, d] of [
+      [f.x, f.y, f.w, rim],
+      [f.x, f.y + f.d - rim, f.w, rim],
+      [f.x, f.y + rim, rim, f.d - 2 * rim],
+      [f.x + f.w - rim, f.y + rim, rim, f.d - 2 * rim],
+    ] as const)
+      b.box("plaster", { x, y, w, d, z: f.h - 0.05, h: 0.05 });
+    b.box("water", {
+      x: f.x + rim,
+      y: f.y + rim,
+      w: f.w - 2 * rim,
+      d: f.d - 2 * rim,
+      z: f.h - 0.05,
+      h: 0.02,
+    });
+  },
 };
 
 function rugs(b: Batch) {
@@ -197,7 +221,7 @@ function rugs(b: Batch) {
     [5.8, 15.95, 2.1, 2.3],
     [10.5, 11.6, 2.3, 1.7],
     [9.3, 14.5, 1.9, 1.4],
-    [5.55, 12.35, 2.8, 1.5],
+    [4.12, 10.3, 1.05, 2.8],
   ] as const)
     b.box("cushion", { x, y, w, d, z: 0, h: 0.012 });
 }
@@ -224,12 +248,12 @@ function rail(b: Batch) {
   }
 }
 
-export function furnishFlat(b: Batch) {
-  for (const f of FURNITURE) draw[f.kind](b, f);
+export function furnishFlat(b: Batch, flat: 0 | 1) {
+  for (const f of furnitureOf(flat)) draw[f.kind](b, f);
   rugs(b);
-  rail(b);
+  if (!flat) rail(b);
   for (const l of LIGHTS) lamp(b, l);
-  for (const l of FOOT_LIGHTS) {
+  for (const l of FOOT_LIGHTS[flat]!) {
     const [dx, dy] = l.faces;
     const slot = (out: number, z: number, h: number) => ({
       x: l.x + (dx ? dx * 0.06 - (dx < 0 ? out : 0) : -0.07),
@@ -256,7 +280,8 @@ export function furnishFlat(b: Batch) {
 }
 
 function lamp(b: Batch, l: Light) {
-  const shade = PASSAGES.has(l.room) ? "passageGlow" : "glow";
+  const garden = ROOMS.find((r) => r.id === l.room)!.kind === "garden";
+  const shade = garden ? "gardenGlow" : PASSAGES.has(l.room) ? "passageGlow" : "glow";
   const [x, y] = lampAt(l);
   if (l.faces) {
     const [dx, dy] = l.faces;
