@@ -1,0 +1,76 @@
+import { expect, test } from "bun:test";
+import { FANS } from "../../src/fittings.ts";
+import { SLAB_HOLES, ROOF_HOLES, coreWalls, flatObstacles, shaftWalls, subtract } from "../../src/nav.ts";
+import { CORES, DEPTH, FLATS, LANTERN, LANTERN_WALL, ROOF, SLAB, WELLS, WIDTH } from "../../src/plan.ts";
+import { simulate, windAtLantern } from "../../src/thermal/simulate.ts";
+import { AIR_HOUR, airCase, airTour } from "../../src/tours/air.ts";
+import { trackThrough } from "../../src/tours/track.ts";
+import type { Box } from "../../src/walls.ts";
+
+const house = { x: 0, y: 0, w: WIDTH, d: DEPTH };
+const lift = (boxes: Box[], z: number) => boxes.map((b) => ({ ...b, z: b.z + z }));
+const SOLID: Box[] = [
+  ...FLATS.flatMap((z, flat) => lift(flatObstacles(flat as 0 | 1), z)),
+  ...FLATS.flatMap((z) => subtract(house, SLAB_HOLES).map((r) => ({ ...r, z: z - SLAB, h: SLAB }))),
+  ...subtract(house, ROOF_HOLES).map((r) => ({ ...r, z: ROOF - SLAB, h: SLAB })),
+  ...WELLS.flatMap((w) => lift(shaftWalls(w, LANTERN.deck), ROOF)),
+  ...CORES.flatMap((c) => lift(coreWalls(c, 2.6), ROOF)),
+  ...LANTERN_WALL.map((r) => ({ ...r, z: ROOF + LANTERN.deck, h: LANTERN.top - LANTERN.deck })),
+  // Rods of the ceiling fans.
+  ...FLATS.flatMap((z) => FANS.map((f) => ({ x: f.x, y: f.y, w: 0, d: 0, z: z + 2.6, h: 1.4 }))),
+];
+/** Room for the eye and the nearest thing it can draw. */
+const EYE = 0.1;
+
+const CASES = (["D", "C"] as const).map((road) => airCase({ road, neighbours: true }));
+const TOURS = CASES.flatMap((c) => {
+  const result = simulate(c);
+  return ([0, 1] as const).map((flat) => ({ road: c.road, ...airTour(c, result, flat) }));
+});
+
+test("the air tour touches nothing solid", () => {
+  for (const { name, road, track } of TOURS) {
+    const hits = new Set<string>();
+    for (let t = 0; t <= track.seconds; t += 0.02) {
+      const [x, y, z] = track.sample(t).at;
+      const hit = SOLID.find(
+        (b) =>
+          x > b.x - EYE &&
+          x < b.x + b.w + EYE &&
+          y > b.y - EYE &&
+          y < b.y + b.d + EYE &&
+          z > b.z - EYE &&
+          z < b.z + b.h + EYE,
+      );
+      if (hit) hits.add(`${t.toFixed(1)} s: ${JSON.stringify(hit)}`);
+    }
+    expect([...hits], `${name}, road ${road}`).toEqual([]);
+  }
+});
+
+test("the air tour enters where the flaps are drawn open", () => {
+  for (const c of CASES) expect(windAtLantern(c, AIR_HOUR).end).toBe("north");
+});
+
+test("the stops of the air tour run in order and end inside it", () => {
+  for (const { track, stops } of TOURS) {
+    const starts = stops.map((s) => s.from);
+    expect(starts).toEqual(starts.toSorted((a, b) => a - b));
+    expect(starts[0]).toBe(0);
+    for (const s of stops) expect(s.view).toBeLessThan(track.seconds);
+  }
+});
+
+test("a track passes through its keys and never beyond them", () => {
+  const key = (x: number, seconds: number) =>
+    ({ at: [x, 0, 0], looksAt: [x, -1, 0], seconds, clear: 1, air: 20 }) as const;
+  const track = trackThrough([key(0, 0), key(1, 1), key(1.2, 5), key(9, 1), key(3, 2)]);
+  expect(track.times.map((t) => track.sample(t).at[0])).toEqual([0, 1, 1.2, 9, 3]);
+  for (let t = 0; t < track.seconds; t += 0.01) {
+    const i = track.times.findLastIndex((v) => v <= t);
+    const ends = [0, 1, 1.2, 9, 3].slice(i, i + 2);
+    const x = track.sample(t).at[0];
+    expect(x).toBeGreaterThanOrEqual(Math.min(...ends) - 1e-9);
+    expect(x).toBeLessThanOrEqual(Math.max(...ends) + 1e-9);
+  }
+});

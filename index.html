@@ -58,6 +58,7 @@
         Heat
       </button>
       <button type="button" popovertarget="rooms" data-icon="door">Rooms</button>
+      <button type="button" id="tours-button" popovertarget="tours" data-icon="route">Tours</button>
       <button type="button" popovertarget="options" data-icon="options">Options</button>
     </nav>
 
@@ -118,6 +119,33 @@
     <div id="heat-key" hidden></div>
 
     <div id="rooms" popover aria-label="Rooms"></div>
+
+    <div id="tours" popover aria-label="Tours">
+      <h2>Ride the air</h2>
+      <p>Follow hot wind down the lantern, past the wet clay and through a garden, in about a minute.</p>
+      <div class="segments">
+        <button type="button" data-air="0" data-icon="wind">Into flat 1</button>
+        <button type="button" data-air="1" data-icon="wind">Into flat 2</button>
+      </div>
+    </div>
+
+    <section id="tour" aria-labelledby="tour-name" hidden>
+      <h2 id="tour-name" class="hide"></h2>
+      <div id="tour-stop" aria-live="polite" aria-atomic="true">
+        <p id="tour-count"></p>
+        <h3 id="tour-title"></h3>
+        <p id="tour-reading"><strong></strong> <span></span></p>
+        <p id="tour-words"></p>
+      </div>
+      <div id="tour-progress" aria-hidden="true"><i></i></div>
+      <div id="tour-controls">
+        <button type="button" id="tour-back" data-icon="back">Back</button>
+        <button type="button" id="tour-play"></button>
+        <button type="button" id="tour-next" data-icon="next">Next</button>
+        <button type="button" id="tour-leave" data-icon="close">Leave</button>
+      </div>
+      <p id="tour-note"></p>
+    </section>
 
     <div id="options" popover aria-label="Options">
       <fieldset>

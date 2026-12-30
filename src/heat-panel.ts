@@ -8,7 +8,7 @@ import { HEAT_SOURCES, type HeatSource } from "./thermal/heat.ts";
 import {
   DEFAULT_CASE,
   STEPS,
-  simulateDays,
+  simulateSlowly,
   type Case,
   type Gains,
   type Result,
@@ -83,20 +83,10 @@ export class HeatPanel {
       this.setHouse({ clay: (e.target as HTMLInputElement).checked }),
     );
 
-    const button = $("heat-button");
-    const toggle = (open: boolean) => {
-      this.open = open;
-      button.setAttribute("aria-pressed", String(open));
-      $("heat").hidden = !open;
-      $("heat-key").hidden = !open;
-      view.show(open && !!this.result);
-      if (open && this.stale) void this.solve();
-      this.redraw();
-    };
-    button.addEventListener("click", () => toggle(!this.open));
+    $("heat-button").addEventListener("click", () => this.setOpen(!this.open));
     $("heat-close").addEventListener("click", () => {
-      toggle(false);
-      button.focus();
+      this.setOpen(false);
+      $("heat-button").focus();
     });
     this.drawKey();
     this.choose(this.zone);
@@ -130,6 +120,16 @@ export class HeatPanel {
     this.show();
   }
 
+  setOpen(open: boolean) {
+    this.open = open;
+    $("heat-button").setAttribute("aria-pressed", String(open));
+    $("heat").hidden = !open;
+    $("heat-key").hidden = !open;
+    this.view.show(open && !!this.result);
+    if (open && this.stale) void this.solve();
+    this.redraw();
+  }
+
   /** Follows the viewer into a room. */
   enter(flat: number, room: string) {
     const zone = zoneOf(flat, room);
@@ -156,15 +156,12 @@ export class HeatPanel {
     status.textContent = "Working out temperatures";
     $("heat").setAttribute("aria-busy", "true");
     try {
-      const days = simulateDays({ ...this.case, road: this.case.road as Side });
-      for (;;) {
-        await new Promise((r) => setTimeout(r));
-        if (run !== this.run) return;
-        const step = days.next();
-        if (!step.done) continue;
-        this.result = step.value;
-        break;
-      }
+      const result = await simulateSlowly(
+        { ...this.case, road: this.case.road as Side },
+        () => run === this.run,
+      );
+      if (!result) return;
+      this.result = result;
       status.textContent = "";
     } catch (error) {
       console.error(error);

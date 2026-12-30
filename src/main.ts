@@ -22,7 +22,10 @@ import openingLight from "./opening.light" with { type: "file" };
 import { HouseScene, type RoadSide } from "./render/scene.ts";
 import { Stats } from "./stats.ts";
 import { sunAt } from "./sun.ts";
+import { simulateSlowly } from "./thermal/simulate.ts";
 import { DAY_OF_YEAR, type Season } from "./thermal/weather.ts";
+import { TourPanel } from "./tour-panel.ts";
+import { AIR_HOUR, AIR_SEASON, airCase, airTour } from "./tours/air.ts";
 
 type Mode = "walk" | "wheelchair" | "overview";
 
@@ -77,6 +80,7 @@ async function start() {
     z >= ROOF - 0.2 ? "roof" : z >= FLATS[1] - 0.2 ? "flat2" : z >= FLATS[0] - 0.2 ? "flat1" : "ground";
 
   function describe() {
+    if (tour.name) return tour.name;
     const inside = contains({ x: 0, y: 0, w: WIDTH, d: DEPTH }, me.x, me.y);
     const level = LEVELS.find((l) => l.id === levelOf(me.z))!;
     if (mode === "overview") return "Overview";
@@ -93,7 +97,7 @@ async function start() {
       $("place").textContent = place;
       const level = levelOf(me.z);
       const room = roomAt(me.x, me.y);
-      if (mode !== "overview" && room && (level === "flat1" || level === "flat2"))
+      if (!tour.on && mode !== "overview" && room && (level === "flat1" || level === "flat2"))
         heat.enter(level === "flat1" ? 0 : 1, room.id);
     }
     const lift = mode !== "overview" && (coreAt("lift", me.x, me.y) ?? coreAt("lobby", me.x, me.y));
@@ -237,6 +241,8 @@ async function start() {
   });
   const radio = (name: string) =>
     document.querySelector<HTMLInputElement>(`input[name=${name}]:checked`)!.value;
+  const pick = (name: string, value: string) =>
+    (document.querySelector<HTMLInputElement>(`input[name=${name}][value=${value}]`)!.checked = true);
   function setSun() {
     const hour = Number(time.value);
     const text = `${String(Math.floor(hour)).padStart(2, "0")}:${String(Math.round((hour % 1) * 60)).padStart(2, "0")}`;
@@ -259,13 +265,13 @@ async function start() {
       if (me.z < FLATS[0] - 0.2) stand("ground", 6.9, 14.3);
       redraw();
     });
+  function setBlinds(blinds: Blinds) {
+    house.setBlinds(blinds);
+    heat.setHouse({ blinds });
+    redraw();
+  }
   for (const i of document.querySelectorAll<HTMLInputElement>("input[name=blinds]"))
-    i.addEventListener("change", () => {
-      const blinds = i.value as Blinds;
-      house.setBlinds(blinds);
-      heat.setHouse({ blinds });
-      redraw();
-    });
+    i.addEventListener("change", () => setBlinds(i.value as Blinds));
   for (const i of document.querySelectorAll<HTMLInputElement>("input[name=garden-blind]"))
     i.addEventListener("change", () => {
       house.setGardenBlind(i.value as GardenBlind);
@@ -282,6 +288,62 @@ async function start() {
     redraw();
   });
   orbit.addEventListener("change", redraw);
+
+  /** Puts the house in the state a tour shows, and returns what puts it back. */
+  function dressForTour(season: Season, hour: number) {
+    const before = {
+      mode,
+      heat: heat.open,
+      time: time.value,
+      season: radio("season"),
+      blinds: radio("blinds"),
+    };
+    const dress = (to: { season: string; time: string; blinds: string }) => {
+      if (radio("blinds") !== to.blinds) {
+        pick("blinds", to.blinds);
+        setBlinds(to.blinds as Blinds);
+      }
+      pick("season", to.season);
+      time.value = to.time;
+      setSun();
+    };
+    heat.setOpen(false);
+    if (mode === "overview") setMode("walk");
+    input.release();
+    input.enabled = false;
+    dress({ season, time: String(hour), blinds: "raised" });
+    return () => {
+      dress(before);
+      input.enabled = true;
+      if (before.mode === "overview") setMode("overview");
+      heat.setOpen(before.heat);
+    };
+  }
+
+  let undress = () => {};
+  const tour: TourPanel = new TourPanel(
+    {
+      cut: travel,
+      ready: (t) => house.streaks.follow(t.track),
+      redraw,
+      leave() {
+        house.streaks.follow(undefined);
+        undress();
+        $("tours-button").focus();
+      },
+    },
+    still.matches,
+  );
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-air]"))
+    b.addEventListener("click", () => {
+      $("tours").hidePopover();
+      undress = dressForTour(AIR_SEASON, AIR_HOUR);
+      void tour.start(async (wanted) => {
+        const c = airCase({ road, neighbours: $<HTMLInputElement>("neighbours").checked });
+        const result = await simulateSlowly(c, wanted);
+        return result && airTour(c, result, Number(b.dataset["air"]) as 0 | 1);
+      }, "Temperatures, wind and flow come from the heat model, which is not verified. The path, its speed and the streaks are only illustrative.");
+    });
 
   let ratio = Math.min(devicePixelRatio, 2);
   function resize() {
@@ -303,7 +365,17 @@ async function start() {
     const dt = Math.min(0.05, elapsed / 1000);
     last = now;
     stats?.frame(now, elapsed);
-    if (mode === "overview") orbit.update();
+    let eye: Mover = me;
+    if (tour.on) {
+      const moving = tour.move(dt);
+      const { moment, time: when } = tour.now;
+      const [x, y, z] = moment.at;
+      camera.rotation.set(moment.pitch, moment.yaw, 0, "YXZ");
+      camera.position.set(x, z, y);
+      eye = { x, y, z: z - EYE.walk };
+      if (moving || dirty) house.streaks.move(when, moving ? dt : 0);
+      if (moving) redraw();
+    } else if (mode === "overview") orbit.update();
     else {
       const intent = input.read();
       if (intent.turn || intent.tilt)
@@ -319,8 +391,8 @@ async function start() {
       camera.position.set(me.x, me.z + EYE[mode], me.y);
     }
     if (house.heat.move(dt)) dirty = true;
-    const storey = levelOf(me.z);
-    if (mode !== "overview" && (storey === "flat1" || storey === "flat2"))
+    const storey = levelOf(eye.z);
+    if (mode !== "overview" && !tour.paused && (storey === "flat1" || storey === "flat2"))
       if (house.fans.spin(storey === "flat1" ? 0 : 1, dt)) dirty = true;
     const baking = !house.settled;
     if (house.settle()) dirty = true;
@@ -331,18 +403,20 @@ async function start() {
     if (!baking && elapsed < 400) pace += (elapsed - pace) / 40;
     if (pace > SLOW_FRAME) {
       pace = 0;
-      if (!simple) house.simplify();
-      else if (ratio > 0.65) {
+      // Dropping the shading rebuilds every shader, which would freeze a tour for seconds.
+      if (!simple && !tour.on) {
+        house.simplify();
+        simple = true;
+      } else if (ratio > 0.65) {
         ratio *= 0.8;
         resize();
       }
-      simple = true;
     }
-    house.follow(me.x, me.y, mode === "overview" ? FLATS[0] : me.z);
+    house.follow(eye.x, eye.y, mode === "overview" ? FLATS[0] : eye.z);
     house.render();
     refreshPanels();
     canvas.dataset["ready"] = "true";
-    canvas.dataset["at"] = [me.x, me.y, me.z].map((v) => v.toFixed(2)).join(",");
+    canvas.dataset["at"] = [eye.x, eye.y, eye.z].map((v) => v.toFixed(2)).join(",");
   });
 
   house.setRoad(road);

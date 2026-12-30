@@ -90,3 +90,33 @@ test("adding a heat source warms its room", async () => {
   expect(await reading()).toBeGreaterThan(before + 1);
   expect(errors).toEqual([]);
 }, 60_000);
+
+test("a tour steps through still views and puts the house back when left", async () => {
+  const { page, errors } = await open();
+  const state = () =>
+    page.evaluate(() => [
+      document.getElementById("clock")!.textContent,
+      document.querySelector<HTMLInputElement>("input[name=season]:checked")!.value,
+      document.getElementById("place")!.textContent,
+    ]);
+  const before = await state();
+  const reach = (stop: number) =>
+    page.waitForFunction(
+      (n) => document.getElementById("tour-count")!.textContent!.startsWith(`${n} `),
+      stop,
+    );
+  await page.click("#tours-button");
+  await page.getByRole("button", { name: "Into flat 1" }).click();
+  await reach(1);
+  expect(await page.isVisible("#tour-play")).toBe(false);
+  for (let stop = 2; stop <= 6; stop++) {
+    await page.keyboard.press("ArrowRight");
+    await reach(stop);
+  }
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#tour", { state: "hidden" });
+  await page.waitForFunction((place) => document.getElementById("place")!.textContent === place, before[2]!);
+  expect(await state()).toEqual(before);
+  expect(await page.evaluate(() => document.activeElement!.id)).toBe("tours-button");
+  expect(errors).toEqual([]);
+}, 60_000);

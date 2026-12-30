@@ -59,6 +59,12 @@ The lantern on the roof catches wind for both gardens and draws it past clay tub
 
 Weather is averaged from the typical-year files at [Climate.OneBuilding.org](https://climate.onebuilding.org), for Seiyun in the same valley as Tarim, with Thumrait and Sharurah to compare.
 
+## Tours
+
+The **Tours** button plays guided rides through the house. Each can be paused, stepped through or left at any time, and is a set of still views for people who ask for less motion.
+
+`src/tours/air.ts` follows the wind down the lantern and through a garden. It takes its path from `src/plan.ts` and its figures from the heat model, on the hour set at the top of the file. The streaks, the path between openings and the speed are only illustrative.
+
 ## Deploy
 
 Pushing to `main` runs `.github/workflows/pages.yml`, which tests, builds and publishes to GitHub Pages. In the repository settings, set the Pages source to GitHub Actions.

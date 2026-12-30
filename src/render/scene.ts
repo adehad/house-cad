@@ -46,6 +46,7 @@ import { createMaterials } from "./materials.ts";
 import { loadModels, type Models } from "./models.ts";
 import { buildEaves, buildEdges } from "./edges.ts";
 import { buildRoof } from "./roof.ts";
+import { StreakView } from "./streaks.ts";
 import { buildFlat, buildGround, buildLanes } from "./shell.ts";
 import { LANTERNS, buildLandscape, buildPlot } from "./site.ts";
 
@@ -151,6 +152,7 @@ export class HouseScene {
   readonly scene = new THREE.Scene();
   readonly renderer: THREE.WebGPURenderer;
   readonly heat = new HeatView();
+  readonly streaks = new StreakView();
   private readonly materials = createMaterials();
   readonly fans = new FanView(this.materials);
   private readonly blinds = new BlindView(this.materials);
@@ -219,7 +221,7 @@ export class HouseScene {
     this.showBlinds();
     for (const [i, level] of [this.levels.flat1, this.levels.flat2].entries())
       for (const extra of [this.heat, this.fans, this.blinds, this.footLights]) level.add(extra.flats[i]!);
-    this.scene.add(...Object.values(this.levels), this.sunLight, this.sunLight.target);
+    this.scene.add(...Object.values(this.levels), this.sunLight, this.sunLight.target, this.streaks.swarm);
     this.addCircles();
 
     this.sky.scale.setScalar(4000);
@@ -257,7 +259,7 @@ export class HouseScene {
     this.bake = new LightBake(renderer, this.materials, skyline.renderTarget.texture, software);
     this.light = new HouseLight(this.bake.grid, skyline.renderTarget.texture);
     this.scene.add(this.light);
-    for (const signs of [this.circles, ...this.heat.flats]) this.light.steady(signs);
+    for (const signs of [this.circles, this.streaks.swarm, ...this.heat.flats]) this.light.steady(signs);
 
     for (let i = 0; i < LAMP_LIGHTS; i++) {
       const light = new RoomLight();

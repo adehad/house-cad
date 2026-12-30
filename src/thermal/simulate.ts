@@ -32,7 +32,7 @@ import { FANS } from "../fittings.ts";
 import { ADDED_VAPOUR, VAPORISE, WET_ABOVE, bankCools, bankPasses, bankTowards, wetBulb } from "./clay.ts";
 import { HEAT_SOURCES, HOOD_HOURS, isOccupied, isOn, type HeatSource } from "./heat.ts";
 import { solve } from "./linear.ts";
-import { DAY_OF_YEAR, STATIONS, atHour, type Season } from "./weather.ts";
+import { DAY_OF_YEAR, STATIONS, atHour, type Day, type Season } from "./weather.ts";
 
 export type Windows = "open" | "night" | "shut";
 export type Case = {
@@ -219,6 +219,44 @@ const CATCHERS = ([0, 1] as const).map((flat) =>
 /** Middle of the lantern's openings, above the street. */
 const SCOOP = ROOF + (LANTERN.deck + LANTERN.top) / 2;
 
+/** Direction the wind comes from, in degrees clockwise from north. */
+const windBearing = (day: Day, hour: number) =>
+  Math.atan2(atHour(day.fromEast, hour), atHour(day.fromNorth, hour)) / RAD;
+
+/** Wind pressure coefficient at each end of the lantern. */
+const lanternCatches = (bearing: number) => ({
+  north: windCoefficient(bearing, 1),
+  south: windCoefficient(bearing - 180, 1),
+});
+
+/** The end of the lantern that faces the wind, where the flaps open. */
+function windwardEnd(bearing: number): "north" | "south" {
+  const { north, south } = lanternCatches(bearing);
+  return north > south ? "north" : "south";
+}
+
+/** Wind at the height of the lantern: m/s, the direction it comes from in radians, and the end it blows into. */
+export function windAtLantern(c: Case, hour: number) {
+  const day = STATIONS.find((s) => s.id === c.station)!.seasons[c.season];
+  const bearing = windBearing(day, hour);
+  return {
+    speed: windAt(atHour(day.wind, hour), SCOOP),
+    bearing: bearing * RAD,
+    end: windwardEnd(bearing),
+  };
+}
+
+/** Solves a case while the page keeps drawing. Gives nothing once wanted() turns false. */
+export async function simulateSlowly(c: Case, wanted: () => boolean): Promise<Result | undefined> {
+  const days = simulateDays(c);
+  for (;;) {
+    await new Promise((r) => setTimeout(r));
+    if (!wanted()) return undefined;
+    const step = days.next();
+    if (step.done) return step.value;
+  }
+}
+
 /** Solves a case to the end. */
 export function simulate(c: Case): Result {
   const days = simulateDays(c);
@@ -247,17 +285,15 @@ export function* simulateDays(c: Case): Generator<void, Result> {
     const hour = ((k + 0.5) * 24) / STEPS;
     const light = sunlight(c, hour);
     const outside = atHour(weather.air, hour);
-    const bearing = Math.atan2(atHour(weather.fromEast, hour), atHour(weather.fromNorth, hour)) / RAD;
+    const bearing = windBearing(weather, hour);
     const met = atHour(weather.wind, hour);
     const rho = airDensity(outside);
     const wet = c.clay && c.windows !== "shut" && outside > WET_ABOVE;
-    // Flaps open the end of the lantern that faces the wind.
-    const catches = (away: number) => windCoefficient(bearing - away, 1);
-    const end = catches(0) > catches(180) ? "north" : "south";
+    const catches = lanternCatches(bearing);
+    const end = windwardEnd(bearing);
     const banks = ([0, 1] as const).map((flat) => bankTowards(flat, end));
     const wind = (gap: Gap) => {
-      if (gap.kind === "catcher")
-        return 0.5 * rho * Math.max(catches(0), catches(180)) * windAt(met, SCOOP) ** 2;
+      if (gap.kind === "catcher") return 0.5 * rho * catches[end] * windAt(met, SCOOP) ** 2;
       if (gap.b !== OUTSIDE || gap.face === "under") return 0;
       if (gap.face === "roof") return 0.5 * rho * ROOF_SUCTION * windAt(met, ROOF) ** 2;
       const face = gap.face as Side;
