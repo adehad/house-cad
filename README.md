@@ -36,6 +36,10 @@ After any change to the house or how it is drawn, run `bun run bake` and commit 
 
 Trees, plants, vehicles and bathroom fittings are models in `src/models/`. All are CC0, and `src/models/SOURCES.md` records where each came from.
 
+## Check the speed on a phone
+
+Add `?stats` to the address to see the frame rate, the longest pause, the time to the first picture and the resolution. Touch screens leave out corner shading. Any device that draws slowly drops its resolution by itself.
+
 ## Heat and air
 
 The **Heat** button colours each room by its air temperature and shows air moving through openings. The model reads the same plan, so it follows any layout change.

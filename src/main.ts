@@ -20,6 +20,7 @@ import {
 import { DEPTH, FLATS, ROOF, ROOMS, WIDTH, contains, groundLevel, roomAt } from "./plan.ts";
 import openingLight from "./opening.light" with { type: "file" };
 import { HouseScene, type RoadSide } from "./render/scene.ts";
+import { Stats } from "./stats.ts";
 import { sunAt } from "./sun.ts";
 import { DAY_OF_YEAR, type Season } from "./thermal/weather.ts";
 
@@ -291,6 +292,9 @@ async function start() {
   }
   addEventListener("resize", resize);
 
+  const stats = new URLSearchParams(location.search).has("stats")
+    ? new Stats(canvas, "gl" in house.renderer.backend ? "WebGL 2" : "WebGPU")
+    : undefined;
   let last = performance.now();
   let pace = 0;
   let simple = touch;
@@ -298,6 +302,7 @@ async function start() {
     const elapsed = now - last;
     const dt = Math.min(0.05, elapsed / 1000);
     last = now;
+    stats?.frame(now, elapsed);
     if (mode === "overview") orbit.update();
     else {
       const intent = input.read();
