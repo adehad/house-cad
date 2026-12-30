@@ -77,6 +77,9 @@ export const FURNITURE: Furniture[] = [
 
   item("majlis", "A", 4.86, 16.45, 0.7, 4.15, SEAT),
   item("majlis", "D", 5.56, 19.9, 1.3, 0.7, SEAT),
+  // For washing hands before and after a meal, one on each side of the kitchen.
+  item("basin", "C", 7.94, 16.3, 0.4, 0.6, 0.14, 0.7),
+  item("basin", "D", 13.17, 14.44, 0.56, 0.4, 0.14, 0.7),
 
   item("table", "A", 6.3, 17, 0.8, 1.4, 0.4),
 

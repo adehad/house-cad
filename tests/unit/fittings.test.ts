@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { BLINDS, sidesOf } from "../../src/blinds.ts";
-import { BLADES, FANS, FOOT_LIGHTS, LIGHTS, PASSAGES, RING_LAMPS } from "../../src/fittings.ts";
+import { BLADES, DRAINS, FANS, FOOT_LIGHTS, LIGHTS, PASSAGES, RING_LAMPS } from "../../src/fittings.ts";
 import { FURNITURE, furnitureOf } from "../../src/furniture.ts";
 import { OPENINGS, ROOMS, SHAFT_WALL, WELLS, contains, grow } from "../../src/plan.ts";
 import { WALLS } from "../../src/walls.ts";
@@ -76,6 +76,22 @@ test("the light ring hangs around its well and clear of the shaft", () => {
       if (flat) expect(contains(grow(WELLS[0], SHAFT_WALL), l.x, l.y)).toBe(false);
     }
   });
+});
+
+test("every wet room and the kitchen has a floor drain that nothing stands on", () => {
+  for (const id of roomsOf("wet", "kitchen")) {
+    const drain = DRAINS.find((d) => d.room === id)!;
+    expect(ROOMS.find((r) => r.id === id)!.rects.some((r) => contains(r, drain.x, drain.y))).toBe(true);
+    for (const f of FURNITURE.filter((f) => f.z < 0.3)) expect(contains(f, drain.x, drain.y)).toBe(false);
+  }
+});
+
+test("each side has a hand basin outside the kitchen", () => {
+  const basins = FURNITURE.filter((f) => f.kind === "basin");
+  for (const id of ["mens", "womens"]) {
+    const { rects } = ROOMS.find((r) => r.id === id)!;
+    expect(basins.some((f) => rects.some((r) => contains(r, f.x + f.w / 2, f.y + f.d / 2)))).toBe(true);
+  }
 });
 
 test("foot lights lead along every passage and stay out of doorways", () => {

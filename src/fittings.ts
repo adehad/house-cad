@@ -76,7 +76,7 @@ export const LIGHTS: Light[] = [
   wall("womens", 8.4, 16.1, 1, 0),
   wall("womens", 10, 17.5, 0, -1),
   wall("mens", 4.8, 17.9, 1, 0),
-  wall("mens", 8.4, 16.6, -1, 0),
+  wall("mens", 8.4, 17.4, -1, 0),
   wall("mens", 5.9, 20.6, 0, -1),
   ceiling("kitchen", 12.5, 18.6),
   ceiling("kitchen", 10, 18.6),
@@ -88,6 +88,16 @@ export const LIGHTS: Light[] = [
   ceiling("shower", 1.65, 3.6),
   ceiling("ensuite1", 5.85, 1.2),
   ceiling("ensuite2", 12, 9.9),
+];
+
+/** Floor drains. Every wet room has one, and the kitchen is washed down in the same way. */
+export const DRAINS = [
+  { room: "wc2", x: 1.1, y: 1.3 },
+  { room: "shower", x: 0.8, y: 4.3 },
+  { room: "wc1", x: 1.1, y: 14.2 },
+  { room: "ensuite1", x: 6.15, y: 1.75 },
+  { room: "ensuite2", x: 11.9, y: 10.25 },
+  { room: "kitchen", x: 11.2, y: 19.4 },
 ];
 
 /** A ring of light hung under each flat's light well. inner is its gap from the well and drop its distance below the ceiling. */

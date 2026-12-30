@@ -6,6 +6,7 @@ import {
   DEPTH,
   EDGE_LEVEL,
   FLATS,
+  INNER_WALL,
   OPENINGS,
   OUTER_WALL,
   PERGOLA,
@@ -336,6 +337,7 @@ function facadeBands(b: Batch) {
 export function buildFlat(b: Batch, flat: 0 | 1) {
   slabs(b);
   floorFinish(b);
+  wallTiles(b);
   if (flat) shaft(b);
   else pergola(b);
   lightRing(b, WELLS[flat]);
@@ -455,14 +457,40 @@ function ducts(b: Batch) {
   b.box("metal", { x: WIDTH - 0.32, y: hob.y + 0.22, z: 1.77, w: 0.32, d: hob.d - 0.44, h: 1.1 });
 }
 
+/** Height to which walls that get wet are tiled. */
+const TILED: Partial<Record<RoomKind, number>> = { wet: 2.1, kitchen: 1.5 };
+
+function wallTiles(b: Batch) {
+  for (const room of ROOMS) {
+    const top = TILED[room.kind];
+    if (!top) continue;
+    for (const r of room.rects)
+      for (const wall of WALLS) {
+        const [near, far, a, c] =
+          wall.axis === "x" ? [r.x, r.x + r.w, r.y, r.y + r.d] : [r.y, r.y + r.d, r.x, r.x + r.w];
+        if (wall.at !== near && wall.at !== far) continue;
+        const into = wall.at === near ? 1 : -1;
+        const face = wall.at + into * (wall.outward ? SKIN : INNER_WALL / 2);
+        for (const part of solidParts(wall, top)) {
+          const h = Math.min(part.h, top - part.z);
+          const [from, length] = wall.axis === "x" ? [part.y, part.d] : [part.x, part.w];
+          const [start, end] = [Math.max(a, from), Math.min(c, from + length)];
+          if (end <= start || h <= 0) continue;
+          const skin = onWall(wall).box(start, end - start, face - (into < 0 ? 0.012 : 0), 0.012, part.z, h);
+          b.box("wetTile", skin);
+        }
+      }
+  }
+}
+
 const FINISH: Record<RoomKind, MaterialName> = {
-  bed: "floor",
+  bed: "roomTile",
   wet: "wetTile",
   hall: "tile",
   garden: "tile",
-  majlis: "floor",
+  majlis: "roomTile",
   kitchen: "wetTile",
-  core: "stone",
+  core: "roomTile",
 };
 
 function floorFinish(b: Batch) {

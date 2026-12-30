@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { CEILING, PERGOLA, ROOMS } from "../plan.ts";
-import { BLADES, FANS, FOOT_LIGHTS, LIGHTS, PASSAGES, type Light } from "../fittings.ts";
+import { BLADES, DRAINS, FANS, FOOT_LIGHTS, LIGHTS, PASSAGES, type Light } from "../fittings.ts";
 import { furnitureOf, type Furniture } from "../furniture.ts";
 import { Batch } from "./batch.ts";
 import type { MaterialName } from "./materials.ts";
@@ -252,6 +252,7 @@ export function furnishFlat(b: Batch, flat: 0 | 1) {
   for (const f of furnitureOf(flat)) draw[f.kind](b, f);
   rugs(b);
   if (!flat) rail(b);
+  for (const d of DRAINS) drain(b, d);
   for (const l of LIGHTS) lamp(b, l);
   for (const l of FOOT_LIGHTS[flat]!) {
     const [dx, dy] = l.faces;
@@ -277,6 +278,13 @@ export function furnishFlat(b: Batch, flat: 0 | 1) {
     );
     b.add("brass", new THREE.CylinderGeometry(0.07, 0.05, 0.06, 16).translate(f.x, CEILING - 0.03, f.y));
   }
+}
+
+function drain(b: Batch, { x, y }: { x: number; y: number }) {
+  const half = 0.09;
+  b.box("metal", { x: x - half, y: y - half, z: 0, w: 2 * half, d: 2 * half, h: 0.004 });
+  for (let i = 0; i < 5; i++)
+    b.box("dark", { x: x - 0.065 + i * 0.029, y: y - 0.065, z: 0.004, w: 0.014, d: 0.13, h: 0.001 });
 }
 
 function lamp(b: Batch, l: Light) {
