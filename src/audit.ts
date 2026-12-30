@@ -19,9 +19,9 @@ const ROWS = Math.round(DEPTH / CELL);
 export type Turning = { room: string; x: number; y: number; radius: number };
 
 /** Distance from each grid cell to the nearest thing a wheelchair can hit. */
-const clearance = (() => {
+const CLEARANCE = ([0, 1] as const).map((flat) => {
   // Basins, desks and ledges with open space below do not stop a wheelchair.
-  const solid = flatObstacles().filter((b) => b.z < 0.65 && b.z + b.h > 0.05);
+  const solid = flatObstacles(flat).filter((b) => b.z < 0.65 && b.z + b.h > 0.05);
   const grid = new Float32Array(COLUMNS * ROWS);
   for (let j = 0; j < ROWS; j++)
     for (let i = 0; i < COLUMNS; i++) {
@@ -35,14 +35,15 @@ const clearance = (() => {
       grid[j * COLUMNS + i] = gap;
     }
   return grid;
-})();
+});
 
 function centre(cell: number) {
   return { x: ((cell % COLUMNS) + 0.5) * CELL, y: (Math.floor(cell / COLUMNS) + 0.5) * CELL };
 }
 
-/** Rooms a wheelchair can enter from a starting point without crossing the avoided rooms. */
-export function reachable(x: number, y: number, avoid: string[] = []): Set<string> {
+/** Rooms of a flat a wheelchair can enter from a starting point without crossing the avoided rooms. */
+export function reachable(flat: 0 | 1, x: number, y: number, avoid: string[] = []): Set<string> {
+  const clearance = CLEARANCE[flat]!;
   const start = Math.floor(y / CELL) * COLUMNS + Math.floor(x / CELL);
   const seen = new Set([start]);
   const queue = [start];
@@ -66,10 +67,10 @@ export function reachable(x: number, y: number, avoid: string[] = []): Set<strin
   return rooms;
 }
 
-/** The largest clear circle in each room. */
-export function turningCircles(): Turning[] {
+/** The largest clear circle in each room of a flat. */
+export function turningCircles(flat: 0 | 1): Turning[] {
   const best = new Map<string, Turning>();
-  clearance.forEach((radius, cell) => {
+  CLEARANCE[flat]!.forEach((radius, cell) => {
     const { x, y } = centre(cell);
     const room = roomAt(x, y)!.id;
     if (radius > (best.get(room)?.radius ?? 0)) best.set(room, { room, x, y, radius });
@@ -91,13 +92,13 @@ export const inDoorSwing = (x: number, y: number) =>
   });
 
 /** Where to stand in a room to see most of it: a far corner clear of doors, facing the middle. */
-export function bestView(id: string): View {
+export function bestView(flat: 0 | 1, id: string): View {
   const core = CORES.find((c) => c.id === id);
   const rects = core ? [placeInCore(core, CORE_PARTS.lobby)] : ROOMS.find((r) => r.id === id)!.rects;
   const main = rects.reduce((a, b) => (b.w * b.d > a.w * a.d ? b : a));
   const view = { x: 0, y: 0, toX: main.x + main.w / 2, toY: main.y + main.d / 2 };
   let best = -Infinity;
-  clearance.forEach((radius, cell) => {
+  CLEARANCE[flat]!.forEach((radius, cell) => {
     const { x, y } = centre(cell);
     const edge = Math.min(x - main.x, main.x + main.w - x, y - main.y, main.y + main.d - y);
     if (radius < WHEELCHAIR.radius + 0.05 || edge < 0.4) return;

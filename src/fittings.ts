@@ -1,6 +1,17 @@
-import { FURNITURE } from "./furniture.ts";
+import { furnitureOf } from "./furniture.ts";
 import { coreInner, pillars } from "./nav.ts";
-import { CEILING, CORES, CORE_PARTS, PERGOLA, ROOMS, contains, placeInCore, roomAt } from "./plan.ts";
+import {
+  CEILING,
+  CORES,
+  CORE_PARTS,
+  ROOMS,
+  SHAFT_WALL,
+  WELLS,
+  contains,
+  grow,
+  placeInCore,
+  roomAt,
+} from "./plan.ts";
 import { WALLS } from "./walls.ts";
 
 /** A ceiling fan. x and y give the middle, and size is the width across the blades. */
@@ -16,8 +27,9 @@ export const FANS: Fan[] = [
   fan("bed2", 1.65, 10.5),
   fan("main1", 6.9, 3.7),
   fan("main2", 12, 6.4),
-  fan("garden", 7.2, 6.2),
-  fan("garden", 7.2, 12.8),
+  fan("garden", 4.36, 6.4),
+  fan("garden", 4.36, 10.9),
+  fan("garden", 9.14, 9.2),
   fan("womens", 12, 12.4),
   fan("womens", 9.9, 15.5),
   fan("mens", 6.6, 16.8),
@@ -39,7 +51,7 @@ const wall = (room: string, x: number, y: number, dx: number, dy: number): Light
   room,
   x,
   y,
-  z: 1.95,
+  z: 1.85,
   faces: [dx, dy],
 });
 
@@ -54,10 +66,10 @@ export const LIGHTS: Light[] = [
   ceiling("main1", 7.6, 1.2),
   wall("main2", 12, 5, 0, 1),
   wall("main2", 13.8, 7.25, -1, 0),
-  wall("garden", 4.8, 7.7, 1, 0),
-  wall("garden", 4.8, 9.8, 1, 0),
-  wall("garden", 10.2, 9.6, -1, 0),
-  wall("garden", 6.1, 5, 0, 1),
+  wall("garden", 3.3, 6.6, 1, 0),
+  wall("garden", 3.3, 11.7, 1, 0),
+  wall("garden", 10.2, 9.2, -1, 0),
+  wall("garden", 8.4, 5, 0, 1),
   wall("garden", 8.7, 14.2, 0, -1),
   wall("womens", 12, 10.5, 0, 1),
   wall("womens", 13.8, 13.2, -1, 0),
@@ -69,7 +81,6 @@ export const LIGHTS: Light[] = [
   ceiling("kitchen", 12.5, 17.9),
   ceiling("kitchen", 10, 17.9),
   ceiling("hall", 4.05, 3),
-  ceiling("hall", 4.05, 9.5),
   ceiling("mens-core", 3.9, 14.95),
   ceiling("womens-core", 9.9, 4.25),
   ceiling("wc1", 1.65, 13.2),
@@ -79,6 +90,22 @@ export const LIGHTS: Light[] = [
   ceiling("ensuite2", 12, 9.2),
 ];
 
+/** A ring of light hung under each flat's light well. inner is its gap from the well and drop its distance below the ceiling. */
+export const LIGHT_RING = { inner: 0.02, outer: 0.3, drop: 0.26 };
+
+/** The ring as four lamps, one along each side of the well. It lights the ceiling and the shaft above it. */
+const ringLamps = (flat: 0 | 1): Light[] => {
+  const { x, y, w, d } = grow(WELLS[flat], (LIGHT_RING.inner + LIGHT_RING.outer) / 2);
+  const z = CEILING - LIGHT_RING.drop - 0.2;
+  return [
+    [x + w / 2, y],
+    [x + w / 2, y + d],
+    [x, y + d / 2],
+    [x + w, y + d / 2],
+  ].map(([lx, ly]) => ({ room: "garden", x: lx!, y: ly!, z }));
+};
+export const RING_LAMPS = [ringLamps(0), ringLamps(1)] as const;
+
 /** Rooms people cross on the way to somewhere else. */
 export const PASSAGES = new Set(
   ROOMS.filter((r) => ["hall", "garden", "core"].includes(r.kind)).map((r) => r.id),
@@ -87,9 +114,12 @@ export const PASSAGES = new Set(
 export type FootLight = { room: string; x: number; y: number; z: number; faces: [number, number] };
 
 const SPACING = 1.6;
-const BLOCKS = [...FURNITURE, ...pillars(CEILING), ...CORES.flatMap((c) => coreInner(c, CEILING))].filter(
-  (b) => b.z < 0.4,
-);
+const BLOCKS = [
+  ...furnitureOf(0),
+  ...furnitureOf(1),
+  ...pillars(CEILING),
+  ...CORES.flatMap((c) => coreInner(c, CEILING)),
+].filter((b) => b.z < 0.4);
 /** Stairs and lifts have their own lights. */
 const LOBBIES = CORES.map((c) => placeInCore(c, CORE_PARTS.lobby));
 /** Clear wall each foot light needs on both sides of its middle. */
@@ -139,20 +169,32 @@ const WALL_FOOT_LIGHTS: FootLight[] = WALLS.flatMap((w) =>
   }),
 );
 
-/** Lights in the long faces of the planters, for the walk around the garden. */
-const PLANTER_FOOT_LIGHTS: FootLight[] = FURNITURE.filter((f) => f.kind === "planter" && f.d > f.w).flatMap(
-  (f) => {
-    const side = f.x < PERGOLA.x ? -1 : 1;
-    const x = (side < 0 ? f.x : f.x + f.w) - side * 0.06;
-    const count = Math.round(f.d / SPACING);
+/** Lights in the outer faces of the planters, for the walk around the garden, and at the foot of the shaft. */
+const gardenFootLights = (flat: 0 | 1): FootLight[] => {
+  const middle = WELLS[flat].x + WELLS[flat].w / 2;
+  const planters = furnitureOf(flat).filter((f) => f.kind === "planter" && f.d > f.w);
+  const shaft = flat ? [grow(WELLS[0], SHAFT_WALL)] : [];
+  const along = (x: number, y: number, d: number, side: -1 | 1) => {
+    const count = Math.max(1, Math.round(d / SPACING));
     return Array.from({ length: count }, (_, i): FootLight => ({
       room: "garden",
-      x,
-      y: f.y + ((i + 0.5) * f.d) / count,
+      x: x - side * 0.06,
+      y: y + ((i + 0.5) * d) / count,
       z: 0.3,
       faces: [side, 0],
     }));
-  },
-);
+  };
+  return [
+    ...planters.flatMap((f) => (f.x < middle ? along(f.x, f.y, f.d, -1) : along(f.x + f.w, f.y, f.d, 1))),
+    // The rest of the shaft stands behind benches.
+    ...shaft.map((s): FootLight => ({
+      room: "garden",
+      x: s.x + s.w / 2,
+      y: s.y + s.d - 0.06,
+      z: 0.3,
+      faces: [0, 1],
+    })),
+  ];
+};
 
-export const FOOT_LIGHTS = [...WALL_FOOT_LIGHTS, ...PLANTER_FOOT_LIGHTS];
+export const FOOT_LIGHTS = ([0, 1] as const).map((flat) => [...WALL_FOOT_LIGHTS, ...gardenFootLights(flat)]);

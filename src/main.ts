@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { bestView } from "./audit.ts";
-import type { Blinds } from "./blinds.ts";
+import type { Blinds, GardenBlind } from "./blinds.ts";
 import { WalkInput, stride } from "./controls.ts";
 import { HeatPanel } from "./heat-panel.ts";
 import { fillIcons, icon, roomIcon, type IconName } from "./icons.ts";
@@ -163,12 +163,13 @@ async function start() {
     const moved = move(world, body(), me, 0.001, 0);
     if (moved !== me) return void (me = moved);
     const level = levelOf(me.z);
-    if (level === "ground" || level === "roof") return stand(level, 6.9, level === "roof" ? 13.4 : 13.6);
+    if (level === "ground" || level === "roof")
+      return stand(level, level === "roof" ? 9.7 : 6.9, level === "roof" ? 12 : 13.6);
     goTo(level, coreAt("whole", me.x, me.y)?.id ?? roomAt(me.x, me.y)?.id ?? "garden");
   }
 
-  function goTo(level: LevelId, room: string) {
-    const view = bestView(room);
+  function goTo(level: "flat1" | "flat2", room: string) {
+    const view = bestView(level === "flat1" ? 0 : 1, room);
     stand(level, view.x, view.y);
     input.look = { yaw: Math.atan2(view.x - view.toX, view.y - view.toY), pitch: -0.16 };
   }
@@ -198,7 +199,7 @@ async function start() {
       input.look = { yaw: 0, pitch: -0.05 };
     }),
     jump("Roof", "house", () => {
-      stand("roof", 8.4, 16.8);
+      stand("roof", 9.7, 16.8);
       input.look = { yaw: 0.35, pitch: 0 };
     }),
   );
@@ -246,6 +247,11 @@ async function start() {
       const blinds = i.value as Blinds;
       house.setBlinds(blinds);
       heat.setHouse({ blinds });
+      redraw();
+    });
+  for (const i of document.querySelectorAll<HTMLInputElement>("input[name=garden-blind]"))
+    i.addEventListener("change", () => {
+      house.setGardenBlind(i.value as GardenBlind);
       redraw();
     });
   $("neighbours").addEventListener("change", (e) => {

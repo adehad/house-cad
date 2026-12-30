@@ -1,4 +1,4 @@
-import { PARAPET, SLAB_HOLES, subtract } from "../nav.ts";
+import { PARAPET, ROOF_HOLES, SLAB_HOLES, subtract } from "../nav.ts";
 import {
   CEILING,
   DEPTH,
@@ -9,6 +9,7 @@ import {
   ROOMS,
   SIDE_STRIP,
   SLAB,
+  WELLS,
   WIDTH,
   flanks,
   roomAt,
@@ -76,7 +77,8 @@ export type Gap = {
   bottom: number;
   top: number;
   face?: Side | "roof" | "under";
-  kind: Opening["kind"] | "floor";
+  /** A catcher is the hole in a garden's ceiling that leads up to its half of the lantern. */
+  kind: Opening["kind"] | "floor" | "catcher";
 };
 
 export const ZONES: Zone[] = ([0, 1] as const).flatMap((flat) =>
@@ -96,7 +98,7 @@ export const ZONES: Zone[] = ([0, 1] as const).flatMap((flat) =>
 export const zoneOf = (flat: number, room: string) =>
   ZONES.findIndex((z) => z.flat === flat && z.room === room);
 
-/** Rooms with a split AC unit, which are those with a full window of their own. */
+/** Rooms with a split AC unit. */
 export const COOLED = ["bed1", "bed2", "main1", "main2", "womens", "mens", "kitchen"];
 
 export const BEARING: Record<Side, number> = { A: 270, B: 0, C: 90, D: 180 };
@@ -179,27 +181,45 @@ function assemble() {
         });
     }
     for (const room of ROOMS) {
-      const area = room.rects.flatMap((r) => subtract(r, SLAB_HOLES)).reduce((sum, r) => sum + r.w * r.d, 0);
+      const solid = (holes: typeof SLAB_HOLES) =>
+        room.rects.flatMap((r) => subtract(r, holes)).reduce((sum, r) => sum + r.w * r.d, 0);
       const here = zoneOf(flat, room.id);
       surfaces.push({
         a: here,
         b: flat ? zoneOf(0, room.id) : OUTSIDE,
-        area,
+        area: solid(SLAB_HOLES),
         layers: LAYERS.floor,
         face: flat ? undefined : "under",
         z: base,
       });
-      if (flat) surfaces.push({ a: here, b: OUTSIDE, area, layers: LAYERS.roof, face: "roof", z: ROOF });
+      if (flat)
+        surfaces.push({
+          a: here,
+          b: OUTSIDE,
+          area: solid(ROOF_HOLES),
+          layers: LAYERS.roof,
+          face: "roof",
+          z: ROOF,
+        });
     }
   }
 
   const floorHole = (id: string, a: number, b: number, area: number, z: number, face?: Gap["face"]) =>
     gaps.push({ id, a, b, area, bottom: z - SLAB, top: z, face, kind: "floor" });
-  const hole = PERGOLA.w * PERGOLA.d;
-  const garden = [zoneOf(0, "garden"), zoneOf(1, "garden")] as const;
-  floorHole("pergola-ground", garden[0], OUTSIDE, hole, FLATS[0], "under");
-  floorHole("pergola-between", garden[0], garden[1], hole, FLATS[1]);
-  floorHole("pergola-roof", garden[1], OUTSIDE, hole, ROOF, "roof");
+  floorHole("pergola-ground", zoneOf(0, "garden"), OUTSIDE, PERGOLA.w * PERGOLA.d, FLATS[0], "under");
+  WELLS.forEach((well, flat) => {
+    const ceiling = FLATS[flat]! + CEILING;
+    gaps.push({
+      id: `catcher-${flat}`,
+      a: zoneOf(flat, "garden"),
+      b: OUTSIDE,
+      area: well.w * well.d,
+      bottom: ceiling,
+      top: ceiling,
+      face: "roof",
+      kind: "catcher",
+    });
+  });
   for (const core of ["mens-core", "womens-core"])
     floorHole(`${core}-stairs`, zoneOf(0, core), zoneOf(1, core), STAIRS, FLATS[1]);
   return { surfaces, gaps };

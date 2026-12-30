@@ -1,9 +1,11 @@
-import { PRIVATE_TO, blindFaces, type Blinds } from "../blinds.ts";
-import type { Side } from "../plan.ts";
-import { CEILING, ROOF, STOREY } from "../plan.ts";
+import { blindFaces, type Blinds } from "../blinds.ts";
+import { BALCONY, edgeDepth, facesNeighbour } from "../outside.ts";
+import { CEILING, CLOTH_LIGHT, FLATS, LANTERN, ROOF, STOREY, type Side } from "../plan.ts";
 import { sunAt } from "../sun.ts";
 import {
   AIR_HEAT,
+  DISCHARGE,
+  GRAVITY,
   OUTSIDE,
   airDensity,
   floorExchange,
@@ -27,6 +29,7 @@ import {
 } from "./building.ts";
 import { Slab } from "./conduction.ts";
 import { FANS } from "../fittings.ts";
+import { bankPasses, bankTowards } from "./clay.ts";
 import { HEAT_SOURCES, HOOD_HOURS, isOccupied, isOn, type HeatSource } from "./heat.ts";
 import { solve } from "./linear.ts";
 import { DAY_OF_YEAR, STATIONS, atHour, type Season } from "./weather.ts";
@@ -47,7 +50,7 @@ export type Case = {
 };
 
 /** Hours when windows are open in the night setting. */
-export const NIGHT_AIR: [number, number] = [19, 7];
+export const NIGHT_AIR: [number, number] = [22, 7];
 export const STEPS = 96;
 
 const STEP = 86400 / STEPS;
@@ -62,21 +65,35 @@ const FILM_IN = 7.7;
 const FILM_OUT = 15;
 const FILM_UNDER = 10;
 const SOAK = { wall: 0.6, roof: 0.35 };
-const GLASS_LOSS = 5;
+/** Double glazing with a low-emissivity coat, W/m2K. */
+const GLASS_LOSS = 1.6;
 /** Share of the sun on a window that gets past the lattice and louvres. */
 const SUN_THROUGH = { open: 0.35, shut: 0.15 };
+/** High windows have no lattice, only their glass. */
+const SUN_THROUGH_HIGH = { open: 0.6, shut: 0.4 };
+/** What the solar panels and slats over the roof let down to it. */
+const PAST_SOLAR = { sun: 0.25, sky: 0.3 };
+/** Sun and sky left behind a ledge, a ledge's leaning slats and a balcony. */
+const PAST_LEDGE = { sun: 1, sky: 0.75 };
+const PAST_SLATS = { sun: 0.5, sky: 0.6 };
+const PAST_BALCONY = { sun: 0.5, sky: 0.5 };
+/** Depth of the boards hanging from a balcony's ceiling. */
+const BALCONY_FRIEZE = 0.34;
 /** Share of the hole that air can use when it is open. */
 const CLEAR: Record<Gap["kind"], number> = {
   window: 0.45,
   vent: 0.5,
-  "inner-window": 0.7,
+  high: 0.45,
   door: 1,
   split: 1,
   fold: 0.85,
   floor: 0.5,
+  catcher: 1,
 };
-/** Share left for air through a blind's bent slats, and past a closed blind. */
-const BLIND_AIR = { slats: 0.6, closed: 0.05 };
+/** Share of an opening left for air past a closed blind. */
+const BLIND_AIR = 0.05;
+/** Share of a high outer window left open by day when windows are opened at night, to let hot air out. */
+const DAY_CRACK = 0.05;
 /** Share of the sun already through a window's lattice that also gets past a closed blind. */
 const BLIND_SUN = 0.3;
 const CRACK = 0.01;
@@ -111,7 +128,7 @@ export type Result = {
 
 const RAD = Math.PI / 180;
 
-/** Sun and sky on every outside face, W/m2, for one step. */
+/** Sun on level ground, and sun and sky on every outside face, W/m2, for one step. */
 function sunlight(c: Case, hour: number) {
   const day = STATIONS.find((s) => s.id === c.station)!.seasons[c.season];
   const sun = sunAt(DAY_OF_YEAR[c.season], hour);
@@ -123,9 +140,9 @@ function sunlight(c: Case, hour: number) {
   const skyDeficit = atHour(day.infrared, hour) - BOLTZMANN * (air + 273.15) ** 4;
   const close = flanked(c.road, c.neighbours);
 
-  return (face: Gap["face"], z: number) => {
+  const on = (face: Gap["face"], z: number, gap?: Gap) => {
     if (face === "under" || face === undefined) return { sun: 0, sky: 0 };
-    if (face === "roof") return { sun: level, sky: 0.9 * skyDeficit };
+    if (face === "roof") return { sun: PAST_SOLAR.sun * level, sky: PAST_SOLAR.sky * 0.9 * skyDeficit };
     const across = Math.cos((sun.azimuth - BEARING[face]) * RAD) * Math.cos(sun.elevation * RAD);
     let lit = across > 0 ? 1 : 0;
     let seesSky = 0.5;
@@ -135,36 +152,48 @@ function sunlight(c: Case, hour: number) {
       const rise = Math.max(0, NEIGHBOUR_TOP - z - CEILING / 2);
       seesSky = (1 - rise / Math.hypot(rise, PASSAGE)) / 2;
     }
+    const depth = edgeDepth(c.road, face);
+    const slatted = gap?.opening && facesNeighbour(c.road, gap.opening);
+    const past = depth === BALCONY ? PAST_BALCONY : slatted ? PAST_SLATS : PAST_LEDGE;
+    if (across > 0.01) {
+      const [low, high] = gap ? [gap.bottom, gap.top] : [z, z + CEILING];
+      const slab = FLATS[z < FLATS[1] ? 0 : 1] + CEILING - (depth === BALCONY ? BALCONY_FRIEZE : 0);
+      const shade = slab - (depth * up) / across;
+      lit *= Math.min(1, Math.max(0, (shade - low) / (high - low))) * past.sun;
+    }
+    seesSky *= past.sky;
     return {
       sun: beam * Math.max(0, across) * lit + diffuse * seesSky + level * GROUND_REFLECTS * seesSky,
       sky: 0.9 * seesSky * skyDeficit,
     };
   };
+  return { on, level };
 }
+
+const isNight = (hour: number) => hour >= NIGHT_AIR[0] || hour < NIGHT_AIR[1];
+const isOuterWindow = (gap: Gap) => gap.b === OUTSIDE && (gap.kind === "window" || gap.kind === "high");
 
 function isOpen(c: Case, gap: Gap, hour: number): boolean {
   if (gap.kind === "floor" || gap.kind === "vent") return true;
   if (gap.kind === "door") return false;
+  if (gap.kind === "catcher") return c.windows === "open" || (c.windows === "night" && isNight(hour));
   const cooled = (i: number) => i !== OUTSIDE && COOLED.includes(ZONES[i]!.room);
   if (c.cooling && (cooled(gap.a) || cooled(gap.b))) return false;
-  if (gap.kind !== "window" || c.windows === "open") return true;
-  return c.windows === "night" && (hour >= NIGHT_AIR[0] || hour < NIGHT_AIR[1]);
+  if (!isOuterWindow(gap) || c.windows === "open") return true;
+  return c.windows === "night" && (gap.kind === "high" || isNight(hour));
 }
 
-/** Share of an opening that its blind leaves for air. */
-export function pastBlind(state: Blinds, gap: Gap): number {
-  const o = gap.opening;
-  if (!o || state === "raised") return 1;
-  const inner = blindFaces(o) !== 0;
-  if (state === "closed") return inner || o.kind === "window" ? BLIND_AIR.closed : 1;
-  if (!inner) return 1;
-  const covered = (PRIVATE_TO - o.sill) / (o.head - o.sill);
-  return covered * BLIND_AIR.slats + (1 - covered);
+/** Share of its usual opening that a window has, after its blind and the hour. */
+function share(c: Case, gap: Gap, hour: number) {
+  const ajar = c.windows === "night" && gap.kind === "high" && isOuterWindow(gap) && !isNight(hour);
+  const covered = c.blinds === "closed" && gap.opening && blindFaces(gap.opening);
+  return (ajar ? DAY_CRACK : 1) * (covered ? BLIND_AIR : 1);
 }
 
 /** Tall holes become two links, one above the other, so warm air can leave above cool air coming in. */
 const PARTS = GAPS.flatMap((gap, i) => {
-  if (gap.kind === "floor") return [{ gap: i, share: 1, z: (gap.bottom + gap.top) / 2, upper: false }];
+  if (gap.kind === "floor" || gap.kind === "catcher")
+    return [{ gap: i, share: 1, z: (gap.bottom + gap.top) / 2, upper: false }];
   // The lower half of a Dutch door stays shut.
   const bottom = gap.kind === "split" ? gap.bottom + 1.05 : gap.bottom;
   const tall = gap.top - bottom;
@@ -174,6 +203,13 @@ const PARTS = GAPS.flatMap((gap, i) => {
     { gap: i, share, z: bottom + (3 * tall) / 4, upper: true },
   ];
 });
+
+/** The link through each garden's ceiling to the lantern. */
+const CATCHERS = ([0, 1] as const).map((flat) =>
+  PARTS.findIndex((p) => GAPS[p.gap]!.id === `catcher-${flat}`),
+);
+/** Middle of the lantern's openings, above the street. */
+const SCOOP = ROOF + (LANTERN.deck + LANTERN.top) / 2;
 
 /** Solves a case to the end. */
 export function simulate(c: Case): Result {
@@ -206,7 +242,13 @@ export function* simulateDays(c: Case): Generator<void, Result> {
     const bearing = Math.atan2(atHour(weather.fromEast, hour), atHour(weather.fromNorth, hour)) / RAD;
     const met = atHour(weather.wind, hour);
     const rho = airDensity(outside);
+    // Flaps open the end of the lantern that faces the wind.
+    const catches = (away: number) => windCoefficient(bearing - away, 1);
+    const end = catches(0) > catches(180) ? "north" : "south";
+    const banks = ([0, 1] as const).map((flat) => bankTowards(flat, end));
     const wind = (gap: Gap) => {
+      if (gap.kind === "catcher")
+        return 0.5 * rho * Math.max(catches(0), catches(180)) * windAt(met, SCOOP) ** 2;
       if (gap.b !== OUTSIDE || gap.face === "under") return 0;
       if (gap.face === "roof") return 0.5 * rho * ROOF_SUCTION * windAt(met, ROOF) ** 2;
       const face = gap.face as Side;
@@ -216,9 +258,8 @@ export function* simulateDays(c: Case): Generator<void, Result> {
     const links: AirLink[] = PARTS.map((p) => {
       const gap = GAPS[p.gap]!;
       const shut = gap.kind === "door" ? DOOR_GAP : CRACK;
-      const area = isOpen(c, gap, hour)
-        ? gap.area * p.share * CLEAR[gap.kind] * pastBlind(c.blinds, gap)
-        : shut / 2;
+      const whole = gap.kind === "catcher" ? bankPasses(banks[ZONES[gap.a]!.flat]!) / DISCHARGE : gap.area;
+      const area = isOpen(c, gap, hour) ? whole * p.share * CLEAR[gap.kind] * share(c, gap, hour) : shut / 2;
       return { a: gap.a, b: gap.b, area, z: p.z, wind: wind(gap) };
     });
     const extracts: Extract[] = ZONES.flatMap((z, i) => {
@@ -240,14 +281,19 @@ export function* simulateDays(c: Case): Generator<void, Result> {
     const glass = new Float64Array(n);
     for (const gap of GAPS) {
       if (gap.b !== OUTSIDE || gap.kind === "floor") continue;
-      const blind = c.blinds === "closed" && gap.kind === "window" ? BLIND_SUN : 1;
-      const through = SUN_THROUGH[isOpen(c, gap, hour) ? "open" : "shut"] * blind;
-      sun[gap.a]! += gap.area * through * light(gap.face, gap.bottom).sun;
-      if (!isOpen(c, gap, hour)) glass[gap.a]! += gap.area * GLASS_LOSS;
+      if (gap.kind === "catcher") {
+        sun[gap.a]! += gap.area * CLOTH_LIGHT * light.level;
+        continue;
+      }
+      const open = isOpen(c, gap, hour) && share(c, gap, hour) === 1;
+      const blind = c.blinds === "closed" && gap.opening && blindFaces(gap.opening) ? BLIND_SUN : 1;
+      const through = (gap.kind === "high" ? SUN_THROUGH_HIGH : SUN_THROUGH)[open ? "open" : "shut"] * blind;
+      sun[gap.a]! += gap.area * through * light.on(gap.face, gap.bottom, gap).sun;
+      if (!open) glass[gap.a]! += gap.area * GLASS_LOSS;
     }
     const outerSun = SURFACES.map((s) => {
       if (s.b !== OUTSIDE) return 0;
-      const l = light(s.face, s.z);
+      const l = light.on(s.face, s.z);
       return l.sun * (s.face === "roof" ? SOAK.roof : SOAK.wall) + l.sky;
     });
     return { outside, links, extracts, things, fanPower, sun, glass, outerSun };
@@ -257,6 +303,8 @@ export function* simulateDays(c: Case): Generator<void, Result> {
   const pressures = new Float64Array(n);
   let flow: Float64Array | undefined;
   let exchange: Float64Array = new Float64Array(PARTS.length);
+  /** Air temperature in the shaft from each garden up to the lantern. */
+  const shaft = [start, start];
 
   const result: Result = {
     air: new Float32Array(STEPS * n),
@@ -277,7 +325,13 @@ export function* simulateDays(c: Case): Generator<void, Result> {
     result.electricity.cooling = 0;
 
     times.forEach((t, k) => {
-      const fresh = solveAir(t.links, air, t.outside, t.extracts, pressures);
+      const links = t.links.map((l, i) => {
+        const flat = CATCHERS.indexOf(i);
+        if (flat < 0) return l;
+        const heavier = airDensity(shaft[flat]!) - airDensity(t.outside);
+        return { ...l, wind: l.wind + heavier * GRAVITY * (SCOOP - l.z) };
+      });
+      const fresh = solveAir(links, air, t.outside, t.extracts, pressures);
       const freshExchange = Float64Array.from(t.links, (l, i) => {
         if (GAPS[PARTS[i]!.gap]!.kind !== "floor") return 0;
         const ta = air[l.a]!;
@@ -296,6 +350,10 @@ export function* simulateDays(c: Case): Generator<void, Result> {
         m[i * n + i]! += store[i]! + t.glass[i]!;
         rhs[i]! += store[i]! * air[i]! + t.glass[i]! * t.outside + t.things[i]!;
       }
+      CATCHERS.forEach((i, flat) => {
+        const now = flow![i]! < 0 ? t.outside : air[t.links[i]!.a]!;
+        shaft[flat] = (shaft[flat]! + now) / 2;
+      });
       const pour = (from: number, to: number, kg: number) => {
         if (to === OUTSIDE || kg <= 0) return;
         const c = kg * AIR_HEAT;
@@ -453,7 +511,7 @@ export const DEFAULT_CASE: Case = {
   station: "seiyun",
   season: "spring",
   windows: "open",
-  blinds: "private",
+  blinds: "raised",
   cooling: false,
   coolTo: 26,
   fans: true,

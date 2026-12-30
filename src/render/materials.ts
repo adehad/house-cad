@@ -183,6 +183,17 @@ const lattice: Paint = (c, size) => {
   c.stroke();
 };
 
+/** The star pattern cut into lime plaster, 1 where the face is left standing. */
+const carving = (() => {
+  const c = canvas(SIZE, (c, size) => {
+    lattice(c, size);
+    c.globalCompositeOperation = "destination-over";
+    plain("#000")(c, size);
+  });
+  const { data } = c.getContext("2d")!.getImageData(0, 0, SIZE, SIZE);
+  return ((x, y) => data[((y & (SIZE - 1)) * SIZE + (x & (SIZE - 1))) * 4]! / 255) as Field;
+})();
+
 /** Boards with their grain along y. A joint across each board is optional. */
 function boards(count: number, joints: boolean): { shade: Field; height: Field } {
   const wide = SIZE / count;
@@ -260,6 +271,17 @@ export function createMaterials() {
     }),
     plaster: std({ map: coloured(3, plain("#f1e9da"), limeTone), normalMap: limewash }),
     room: std({ map: coloured(3, plain("#eee3cf"), limeTone), normalMap: limewash }),
+    carved: std({
+      map: coloured(0.5, plain("#efe6d4"), (x, y) => (carving(x, y) - 1) * 0.16 + noise(x * 3, y * 3) * 0.03),
+      normalMap: relief(0.5, (x, y) => carving(x, y) * 5 + noise(x * 4, y * 4) * 0.3),
+    }),
+    stucco: std({
+      color: "#e9dfcb",
+      alphaMap: repeating(canvas(256, lattice), 0.28, false),
+      alphaTest: 0.5,
+      side: THREE.DoubleSide,
+    }),
+    clay: std({ color: "#b97a52", roughness: 0.8 }),
     tile: std({
       map: coloured(0.9, starTile("#e9dfc8", "#1e6f78", "#f7f0df", "#c98a3a"), paving.shade),
       normalMap: relief(0.9, paving.height),
@@ -285,7 +307,7 @@ export function createMaterials() {
       roughness: 0.6,
     }),
     blind: std({ color: "#f4efe4", side: THREE.DoubleSide, roughness: 0.8 }),
-    slat: std({ color: "#9a6a3c", side: THREE.DoubleSide, roughness: 0.75 }),
+    slat: std({ color: "#a07a52", side: THREE.DoubleSide, roughness: 0.75 }),
     lattice: std({
       color: "#7a4c28",
       alphaMap: repeating(canvas(256, lattice), 0.32, false),
@@ -299,6 +321,14 @@ export function createMaterials() {
     }),
     linen: std({ color: "#f3eee2", normalMap: cloth, roughness: 1 }),
     pillow: std({ color: "#2b6f74", normalMap: cloth, roughness: 1 }),
+    cloth: std({
+      color: "#ebe3cd",
+      normalMap: cloth,
+      emissive: "#fff",
+      side: THREE.DoubleSide,
+      roughness: 1,
+    }),
+    curtain: std({ color: "#e6dcc0", normalMap: cloth, side: THREE.DoubleSide, roughness: 1 }),
     counter: std({ color: "#e8e3d8", roughness: 0.3 }),
     cabinet: std({ color: "#2f5f5a", roughness: 0.6 }),
     ceramic: std({ color: "#fbfaf6", roughness: 0.18 }),
@@ -308,6 +338,8 @@ export function createMaterials() {
     glass: std({ color: "#bfe0df", roughness: 0.05, transparent: true, opacity: 0.2, depthWrite: false }),
     glow: std({ color: "#ffd89a", emissive: "#ffb44d", emissiveIntensity: 0.4 }),
     passageGlow: std({ color: "#ffd89a", emissive: "#ffb44d", emissiveIntensity: 0.4 }),
+    gardenGlow: std({ color: "#ffd89a", emissive: "#ffb44d", emissiveIntensity: 0.4 }),
+    panel: std({ color: "#1b2338", roughness: 0.12, metalness: 0.3 }),
     soil: std({ color: "#6d4c33" }),
     water: std({ color: "#3c8b91", roughness: 0.08, metalness: 0.1 }),
     tank: std({ color: "#dfe7e6", roughness: 0.5 }),

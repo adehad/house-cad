@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import { FLATS, PERGOLA, ROOMS } from "../plan.ts";
+import { FLATS, PERGOLA, ROOMS, WELLS } from "../plan.ts";
 import { subtract } from "../nav.ts";
 import { OUTSIDE } from "../thermal/airflow.ts";
 import { ZONES } from "../thermal/building.ts";
@@ -89,15 +89,14 @@ export class HeatView {
       const list = this.arrows[flat]!;
       const spots: THREE.Vector3[] = [];
       const along = new THREE.Vector3();
-      if (gap.kind === "floor") {
-        if (!gap.id.startsWith("pergola")) continue;
+      if (gap.kind === "floor" || gap.kind === "catcher") {
+        if (gap.kind === "floor" && !gap.id.startsWith("pergola")) continue;
+        const well = WELLS[flat];
         const rising = (gap.face === "under") === inward;
         along.set(0, rising ? 1 : -1, 0);
         for (const u of [0.25, 0.75])
           for (const v of [0.12, 0.37, 0.63, 0.88])
-            spots.push(
-              new THREE.Vector3(PERGOLA.x + u * PERGOLA.w, gap.top - 0.15, PERGOLA.y + v * PERGOLA.d),
-            );
+            spots.push(new THREE.Vector3(well.x + u * well.w, gap.top - 0.15, well.y + v * well.d));
       } else {
         const o = gap.opening!;
         // Side a is the lower room, except on outer walls at 0, where the only room is the higher one.

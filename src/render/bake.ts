@@ -1,7 +1,22 @@
 import * as THREE from "three/webgpu";
 import { LightProbeGrid } from "three/addons/lighting/LightProbeGrid.js";
-import { BLIND_SLATS, PRIVATE_TO, blindFaces, type Blinds } from "../blinds.ts";
-import { DEPTH, FLATS, OPENINGS, PERGOLA, PILLAR_TOP, ROOF, SLAB, WIDTH } from "../plan.ts";
+import { PRIVATE_TO, blindFaces, type Blinds, type GardenBlind } from "../blinds.ts";
+import { facesNeighbour } from "../outside.ts";
+import {
+  CLOTH_LIGHT,
+  DEPTH,
+  FLATS,
+  GARDEN_BLIND,
+  LANTERN,
+  OPENINGS,
+  PERGOLA,
+  ROOF,
+  SLAB,
+  WELLS,
+  WIDTH,
+  isBalconyDoor,
+  type Side,
+} from "../plan.ts";
 import type { Box } from "../walls.ts";
 import { ProbeBaker } from "./probe-baker.ts";
 import { slatLight } from "./slat-light.ts";
@@ -33,11 +48,22 @@ const ROUGH_PASSES = 2;
 const UPDATE_PASSES = 3;
 
 /** Finishes too thin or too open for a voxel. Screens are added by the light they let through. */
-const OPEN = new Set<string>(["glass", "slat", "blind", "lattice", "glow", "passageGlow"]);
+const OPEN = new Set<string>([
+  "glass",
+  "slat",
+  "blind",
+  "lattice",
+  "stucco",
+  "cloth",
+  "clay",
+  "glow",
+  "passageGlow",
+  "gardenGlow",
+]);
 /** Far larger than the grid, which gets a floor of its own instead. */
 const WIDE = new Set<string>(["sand", "road", "rock"]);
 
-const size = new THREE.Vector3(WIDTH + 2 * MARGIN, PILLAR_TOP + 0.5, DEPTH + 2 * MARGIN);
+const size = new THREE.Vector3(WIDTH + 2 * MARGIN, ROOF + LANTERN.deck + 1.3, DEPTH + 2 * MARGIN);
 const middle = new THREE.Vector3(WIDTH / 2, size.y / 2 - 0.2, DEPTH / 2);
 
 function probes() {
@@ -47,35 +73,49 @@ function probes() {
   return grid;
 }
 
-type Screen = { box: Box; open: number };
+type Screen = { box: Box; open: number; paint: MaterialName };
 
-/** Every slatted or pierced screen, with the share of light it lets through. */
-function screens(state: Blinds, lattice: number, paint: Record<string, THREE.Color>): Screen[] {
+/** What covers the windows and parts the garden. */
+export type Shading = { blinds: Blinds; garden: GardenBlind; road: Side };
+
+/** Share of light past the leaning slats of a ledge, which are open to the upper half of the sky. */
+const LEDGE_SLATS_PASS = 0.35;
+/** Share of light past a balcony's rail and shutters. */
+const BALCONY_PASS = 0.6;
+const GARDEN_BLIND_PASS: Record<GardenBlind, number> = { cloth: 0.35, timber: 0.08 };
+
+/** Every slatted, pierced or cloth screen, with the share of light it lets through. */
+function screens(shading: Shading, lattice: number, paint: Record<string, THREE.Color>): Screen[] {
+  const { blinds, garden, road } = shading;
   const list: Screen[] = [];
   const slats = slatLight(PERGOLA, paint["slat"]!);
   const across = (at: number, a: number, b: number, axis: "x" | "y", z: number, h: number): Box =>
     axis === "x" ? { x: at, y: a, z, w: 0, d: b - a, h } : { x: a, y: at, z, w: b - a, d: 0, h };
   for (const base of FLATS) {
     for (const o of OPENINGS) {
-      const add = (z: number, to: number, open: number) => {
-        if (to > z) list.push({ box: across(o.at, o.a, o.b, o.axis, base + z, to - z), open });
-      };
-      if (o.kind === "window" || o.kind === "vent") {
-        const shut = state === "closed" && o.kind === "window";
-        add(o.sill, Math.min(PRIVATE_TO, o.head), shut ? 0 : slats);
-        add(PRIVATE_TO, o.head, shut ? 0 : lattice);
-      }
-      if (o.kind === "inner-window") {
-        const covered = blindFaces(o) !== 0 && state !== "raised";
-        const blind = state === "closed" ? 0 : slatLight(BLIND_SLATS, paint["blind"]!);
-        const pierced = o.sill + 0.7;
-        add(o.sill, pierced, lattice * (covered ? blind : 1));
-        if (covered) add(pierced, state === "closed" ? o.head : PRIVATE_TO, blind);
+      const add = (z: number, to: number, open: number) =>
+        list.push({ box: across(o.at, o.a, o.b, o.axis, base + z, to - z), open, paint: "timber" });
+      if (blinds === "closed" && blindFaces(o)) add(o.sill, o.head, 0);
+      else if (facesNeighbour(road, o)) add(o.sill, o.head, LEDGE_SLATS_PASS);
+      else if (isBalconyDoor(o)) add(o.sill, o.head, BALCONY_PASS);
+      else if (o.kind === "window" || o.kind === "vent") {
+        add(o.sill, PRIVATE_TO, slats);
+        add(PRIVATE_TO, o.head, lattice);
       }
     }
+    if (blinds !== "raised") {
+      const { x, y, w, d, top } = GARDEN_BLIND;
+      const look = {
+        open: GARDEN_BLIND_PASS[garden],
+        paint: garden === "cloth" ? "curtain" : "slat",
+      } as const;
+      list.push({ box: across(y, x, x + w, "y", base, top), ...look });
+      list.push({ box: across(x + w, y, y + d, "x", base, top), ...look });
+    }
   }
-  for (const base of [...FLATS, ROOF])
-    list.push({ box: { ...PERGOLA, z: base - SLAB + 0.1, h: 0 }, open: slats });
+  list.push({ box: { ...PERGOLA, z: FLATS[0] - SLAB + 0.1, h: 0 }, open: slats, paint: "slat" });
+  for (const well of WELLS)
+    list.push({ box: { ...well, z: ROOF + LANTERN.deck + 0.1, h: 0 }, open: CLOTH_LIGHT, paint: "cloth" });
   return list;
 }
 
@@ -148,8 +188,8 @@ export class LightBake {
   }
 
   /** Does one frame's share of work. Returns whether the picture changed. */
-  step(solids: THREE.Object3D[], blinds: Blinds): boolean {
-    if (this.stale.shapes) this.fill(solids, blinds);
+  step(solids: THREE.Object3D[], shading: Shading): boolean {
+    if (this.stale.shapes) this.fill(solids, shading);
     // A bake under way runs to its end, so dragging the time slider still shows new light.
     if ((this.stale.sun || this.stale.lamps) && this.baker.state !== "baking") {
       // What is left of the last bake would outshine much weaker light, so then it starts afresh.
@@ -179,7 +219,7 @@ export class LightBake {
     return Math.floor(baker.progress * (baker.bounces + 1) + 1e-6);
   }
 
-  private fill(solids: THREE.Object3D[], blinds: Blinds) {
+  private fill(solids: THREE.Object3D[], shading: Shading) {
     this.stale.shapes = false;
     const copy = new THREE.Group();
     for (const root of solids) {
@@ -203,7 +243,7 @@ export class LightBake {
       for (let x = 0; x < grid.n[0]; x++) if (!grid.solid(x, floor, z)) grid.set(x, floor, z, sand);
 
     // A screen becomes a sheet of voxels with holes. The share of holes is the share of light it passes.
-    for (const { box, open } of screens(blinds, this.lattice, this.paint)) {
+    for (const { box, open, paint } of screens(shading, this.lattice, this.paint)) {
       const [x0, y0, z0] = grid.cell(box.x + 1e-3, box.z + 1e-3, box.y + 1e-3);
       const [x1, y1, z1] = grid.cell(box.x + box.w - 1e-3, box.z + box.h - 1e-3, box.y + box.d - 1e-3);
       let n = 0;
@@ -212,7 +252,7 @@ export class LightBake {
           for (let x = x0; x <= Math.max(x0, x1); x++) {
             // The golden ratio spreads the holes evenly over the sheet.
             const hole = open > LEAST_OPEN && (0.5 + n++ * 0.6180339887) % 1 < open;
-            if (!hole) grid.set(x, y, z, this.paint[box.h === 0 ? "slat" : "timber"]!);
+            if (!hole) grid.set(x, y, z, this.paint[paint]!);
             else grid.clear(x, y, z);
           }
     }

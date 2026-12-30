@@ -21,17 +21,18 @@ export class FootLightView {
     });
     // The bright edge sits on the wall line and the pool spreads into the room.
     const shape = new THREE.PlaneGeometry(2 * REACH, REACH).translate(0, REACH / 2, 0).rotateX(-Math.PI / 2);
-    const flat = (base: number) => {
-      const pools = new THREE.InstancedMesh(shape, this.pool, FOOT_LIGHTS.length);
-      FOOT_LIGHTS.forEach((l, i) => {
+    const flat = (level: 0 | 1) => {
+      const lights = FOOT_LIGHTS[level]!;
+      const pools = new THREE.InstancedMesh(shape, this.pool, lights.length);
+      lights.forEach((l, i) => {
         const [dx, dy] = l.faces;
         const turn = new THREE.Matrix4().makeRotationY(Math.atan2(-dx, -dy));
-        pools.setMatrixAt(i, turn.setPosition(l.x + dx * 0.075, base + 0.04, l.y + dy * 0.075));
+        pools.setMatrixAt(i, turn.setPosition(l.x + dx * 0.075, FLATS[level] + 0.04, l.y + dy * 0.075));
       });
       pools.frustumCulled = false;
       return new THREE.Group().add(pools);
     };
-    this.flats = [flat(FLATS[0]), flat(FLATS[1])];
+    this.flats = [flat(0), flat(1)];
   }
 
   /** Sets the brightness, where 0 is day and 1 is a dark house. */

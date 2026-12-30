@@ -11,7 +11,7 @@ import { GAPS, LAYERS, SURFACES, ZONES, zoneOf } from "../../src/thermal/buildin
 import { effectiveTemperature, underFan } from "../../src/thermal/comfort.ts";
 import { Slab } from "../../src/thermal/conduction.ts";
 import { DEFAULT_CASE, STEPS, simulate, type Case } from "../../src/thermal/simulate.ts";
-import { DEPTH, WIDTH } from "../../src/plan.ts";
+import { CEILING, DEPTH, WIDTH } from "../../src/plan.ts";
 import { sunAt } from "../../src/sun.ts";
 import { DAY_OF_YEAR, STATIONS } from "../../src/thermal/weather.ts";
 
@@ -71,7 +71,7 @@ test("the thermal model covers the whole plan", () => {
     ["C", DEPTH],
     ["D", WIDTH],
   ] as const)
-    expect(sum(face) + holes(face)).toBeCloseTo(2 * width * 3.1, 6);
+    expect(sum(face) + holes(face)).toBeCloseTo(2 * width * CEILING, 6);
   expect(ZONES.reduce((t, z) => t + z.area, 0)).toBeCloseTo(2 * WIDTH * DEPTH, 6);
   expect(SURFACES.every((s) => s.area > 0)).toBe(true);
   expect(SURFACES.filter((s) => s.layers === LAYERS.floor)).toHaveLength(ZONES.length);
@@ -157,14 +157,11 @@ test("a fan makes a room feel cooler but adds its own heat", () => {
   expect(peak(run({ fans: true }), bed)).toBeGreaterThanOrEqual(peak(run({ fans: false }), bed));
 }, 30_000);
 
-test("private blinds let most of the breeze through and closed ones stop it", () => {
-  const through = (blinds: Case["blinds"]) => {
-    const r = run({ blinds });
-    const gap = r.flows[0]!.map((f, i) => [f, i] as const).filter(([f]) => f.gap.id === "1-bed1-inner");
-    return r.flows.reduce((t, flows) => t + gap.reduce((s, [, i]) => s + flows[i]!.kg, 0), 0);
-  };
-  const raised = through("raised");
-  expect(through("private")).toBeGreaterThan(raised * 0.6);
-  expect(through("private")).toBeLessThan(raised);
-  expect(through("closed")).toBeLessThan(raised * 0.3);
+test("closed blinds stop the breeze from the garden", () => {
+  const through = (blinds: Case["blinds"]) =>
+    run({ blinds })
+      .flows.flat()
+      .filter((f) => f.gap.id === "1-bed1-band")
+      .reduce((t, f) => t + f.kg, 0);
+  expect(through("closed")).toBeLessThan(through("raised") * 0.3);
 }, 30_000);

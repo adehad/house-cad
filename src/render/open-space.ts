@@ -9,6 +9,7 @@ import {
   OUTER_WALL,
   ROOF,
   SLAB,
+  WELLS,
   WIDTH,
   contains,
   placeInCore,
@@ -24,14 +25,23 @@ const from = -OUTER_WALL - RIM;
 const across = Math.round((WIDTH - 2 * from) / CELL);
 const deep = Math.round((DEPTH - 2 * from) / CELL);
 
-/** Names the space around a point on the ground floor, in a flat or on the roof. */
+const inCore = (x: number, y: number) =>
+  CORES.some((c) => contains(placeInCore(c, CORE_PARTS.whole), x, y)) ? "core" : "open";
+
+const inRoom = (x: number, y: number) => {
+  const out = x < -OUTER_WALL || x > WIDTH + OUTER_WALL || y < -OUTER_WALL || y > DEPTH + OUTER_WALL;
+  return out ? "open" : (roomAt(x, y)?.id ?? "wall");
+};
+
+/** Names the space around a point on the ground floor, in each flat and on the roof. */
 const SPACES: ((x: number, y: number) => string)[] = [
-  (x, y) => (CORES.some((c) => contains(placeInCore(c, CORE_PARTS.whole), x, y)) ? "core" : "open"),
+  inCore,
+  inRoom,
+  (x, y) => (contains(WELLS[0], x, y) ? "shaft" : inRoom(x, y)),
   (x, y) => {
-    const out = x < -OUTER_WALL || x > WIDTH + OUTER_WALL || y < -OUTER_WALL || y > DEPTH + OUTER_WALL;
-    return out ? "open" : (roomAt(x, y)?.id ?? "wall");
+    const well = WELLS.findIndex((w) => contains(w, x, y));
+    return well < 0 ? inCore(x, y) : `shaft ${well}`;
   },
-  (x, y) => (CORES.some((c) => contains(placeInCore(c, CORE_PARTS.whole), x, y)) ? "core" : "open"),
 ];
 
 /** For every spot of each floor, how far the space it belongs to runs in each direction before a wall. */
@@ -80,9 +90,8 @@ export function openPoint(normal: Shade, keep: number): Shade {
   };
   (If as Shade)(inPlan, () => {
     const slab = SLAB / 2;
-    const level = (spot.y.greaterThan(FLATS[0] - slab) as Shade)
-      .select(spot.y.greaterThan(ROOF - slab).select(int(2), int(1)), int(0))
-      .toVar();
+    const above = (floor: number): Shade => spot.y.greaterThan(floor - slab).select(int(1), int(0));
+    const level = above(FLATS[0]).add(above(FLATS[1])).add(above(ROOF)).toVar();
     const cell = ivec2(int(spot.x.sub(from).div(CELL)), int(spot.z.sub(from).div(CELL)).add(level.mul(deep)));
     const room = (texture(MAP) as Shade).load(cell).toVar();
     p.x.assign(within(p.x, room.x, room.y));
@@ -93,11 +102,15 @@ export function openPoint(normal: Shade, keep: number): Shade {
       .and(spot.z.greaterThan(-OUTER_WALL))
       .and(spot.z.lessThan(DEPTH + OUTER_WALL));
     (If as Shade)(covered, () => {
-      const upper = spot.y.greaterThan(FLATS[1] - slab).select(vec3(FLATS[1]), vec3(FLATS[0])).x;
-      const low = level.equal(0).select(vec3(0.4), level.equal(1).select(vec3(upper), vec3(ROOF))).x;
-      const high = level
-        .equal(0)
-        .select(vec3(FLATS[0] - SLAB), level.equal(1).select(vec3(upper.add(CEILING)), vec3(FAR))).x;
+      const pick = (ground: number, lower: number, upper: number, roof: number): Shade =>
+        level
+          .equal(0)
+          .select(
+            vec3(ground),
+            level.equal(1).select(vec3(lower), level.equal(2).select(vec3(upper), vec3(roof))),
+          ).x;
+      const low = pick(0.4, FLATS[0], FLATS[1], ROOF);
+      const high = pick(FLATS[0] - SLAB, FLATS[0] + CEILING, FLATS[1] + CEILING, FAR);
       p.y.assign(within(p.y, low, high));
     });
   });

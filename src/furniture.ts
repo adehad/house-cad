@@ -1,3 +1,4 @@
+import { PERGOLA, WELLS, grow } from "./plan.ts";
 import type { Box } from "./walls.ts";
 
 export type FurnitureKind =
@@ -14,7 +15,9 @@ export type FurnitureKind =
   | "basin"
   | "shower"
   | "table"
-  | "planter";
+  | "planter"
+  | "tree"
+  | "pool";
 
 /** back names the side that stands against a wall. */
 export type Furniture = Box & { kind: FurnitureKind; back: "A" | "B" | "C" | "D"; transfer?: boolean };
@@ -32,7 +35,7 @@ const item = (
 
 const SEAT = 0.38;
 
-/** One flat's fixed furniture. Toilets face B or D, across the qibla rather than along it. */
+/** Furniture that is the same in both flats. Toilets face B or D, across the qibla rather than along it. */
 export const FURNITURE: Furniture[] = [
   item("bed", "A", 0.08, 5.4, 2, 1, 0.7),
   item("desk", "A", 2.1, 5.45, 0.45, 0.9, 0.04, 0.95),
@@ -63,13 +66,9 @@ export const FURNITURE: Furniture[] = [
   item("basin", "D", 12.2, 10, 0.6, 0.45, 0.14, 0.7),
   item("shower", "D", 10.3, 9.45, 1.3, 1, 0.02),
 
-  item("majlis", "A", 4.86, 5.1, 0.62, 7.2, SEAT),
-  item("majlis", "B", 5.48, 5.06, 3.3, 0.62, SEAT),
-  item("majlis", "C", 9.5, 8.35, 0.64, 2.35, SEAT),
-  item("planter", "A", 6.12, 7.12, 2.16, 0.28, 0.5),
-  item("planter", "A", 6.12, 11.4, 2.16, 0.28, 0.5),
-  item("planter", "A", 6.12, 7.4, 0.28, 4, 0.5),
-  item("planter", "A", 8, 7.4, 0.28, 4, 0.5),
+  item("majlis", "A", 3.36, 10.15, 0.66, 3.15, SEAT),
+  item("majlis", "C", 9.5, 8.35, 0.64, 1.65, SEAT),
+  item("majlis", "D", 5.1, 13.48, 3.1, 0.64, SEAT),
 
   item("majlis", "C", 13.1, 10.56, 0.7, 2.7, SEAT),
   item("majlis", "B", 10.3, 10.56, 2.8, 0.7, SEAT),
@@ -77,14 +76,39 @@ export const FURNITURE: Furniture[] = [
   item("majlis", "D", 9.16, 16.04, 2.18, 0.7, SEAT),
 
   item("majlis", "A", 4.86, 15.75, 0.7, 3.45, SEAT),
-  item("majlis", "D", 5.56, 18.5, 2.5, 0.7, SEAT),
+  item("majlis", "D", 5.56, 18.5, 1.3, 0.7, SEAT),
   item("table", "A", 6.3, 16.3, 0.8, 1.4, 0.4),
 
   item("worktop", "D", 8.46, 18.6, 5.34, 0.6, 0.88),
   item("worktop", "C", 13.2, 15, 0.6, 3.6, 0.88),
   item("worktop", "B", 8.46, 16.86, 3.44, 0.45, 0.88),
   item("worktop", "A", 11.46, 14.3, 0.44, 2.56, 0.88),
-  item("hob", "D", 9.2, 18.65, 0.75, 0.5, 0.02, 0.88),
+  item("hob", "C", 13.25, 17, 0.5, 0.75, 0.02, 0.88),
   item("sink", "D", 10.85, 18.68, 0.7, 0.42, 0.02, 0.88),
   item("fridge", "C", 13.12, 14.28, 0.68, 0.7, 1.9),
 ];
+
+const round = grow(PERGOLA, 0.32);
+const upper = WELLS[1];
+
+/** What stands under and beside the light well of each flat, the lower flat first. */
+const GARDENS: readonly [Furniture[], Furniture[]] = [
+  [
+    item("planter", "B", round.x, round.y, round.w, 0.3, 0.5),
+    item("planter", "D", round.x, round.y + round.d - 0.3, round.w, 0.3, 0.5),
+    item("planter", "A", round.x, PERGOLA.y, 0.3, PERGOLA.d, 0.5),
+    item("planter", "C", round.x + round.w - 0.3, PERGOLA.y, 0.3, PERGOLA.d, 0.5),
+    item("pool", "A", 5.95, 10.5, 1.6, 1.9, 0.41),
+  ],
+  [
+    item("planter", "A", upper.x - 0.2, upper.y + 0.65, 0.45, 1.75, 0.45),
+    item("planter", "C", upper.x + upper.w - 0.25, upper.y + 0.15, 0.45, 1.75, 0.45),
+    item("tree", "A", upper.x - 0.2, upper.y + 0.15, 0.5, 0.5, 0.45),
+    item("tree", "C", upper.x + upper.w - 0.3, upper.y + 1.9, 0.5, 0.5, 0.45),
+    item("pool", "A", upper.x + 0.55, upper.y + 0.5, 1.3, 1.5, 0.41),
+    item("majlis", "C", PERGOLA.x - 0.64, PERGOLA.y, 0.5, 2.3, SEAT),
+    item("majlis", "A", PERGOLA.x + PERGOLA.w + 0.14, PERGOLA.y, 0.5, 2.2, SEAT),
+  ],
+];
+
+export const furnitureOf = (flat: 0 | 1): Furniture[] => [...FURNITURE, ...GARDENS[flat]];

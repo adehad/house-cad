@@ -2,7 +2,7 @@ import { solve } from "./linear.ts";
 
 export const GRAVITY = 9.81;
 export const AIR_HEAT = 1006;
-const DISCHARGE = 0.6;
+export const DISCHARGE = 0.6;
 /** Pressure in Pa below which flow falls off smoothly to zero instead of as a square root. */
 const SOFT = 0.002;
 

@@ -75,14 +75,20 @@ export function solidParts(wall: Wall, height: number): Box[] {
   const extra = wall.outward === 0 ? 0 : OUTER_WALL;
   const start = wall.a === 0 && wall.axis === "y" ? wall.a - extra : wall.a;
   const end = wall.axis === "y" && wall.b === WIDTH ? wall.b + extra : wall.b;
+  const cuts = unique([start, end, ...wall.openings.flatMap((o) => [o.a, o.b])]);
   const parts: Box[] = [];
-  let from = start;
-  for (const o of wall.openings) {
-    if (o.a > from) parts.push(wallBox(wall, from, o.a, 0, height));
-    if (o.sill > 0) parts.push(wallBox(wall, o.a, o.b, 0, o.sill));
-    if (o.head < height) parts.push(wallBox(wall, o.a, o.b, o.head, height - o.head));
-    from = o.b;
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const [a, b] = [cuts[i]!, cuts[i + 1]!];
+    const middle = (a + b) / 2;
+    let from = 0;
+    // Openings can stand above one another.
+    for (const o of wall.openings
+      .filter((o) => o.a < middle && o.b > middle)
+      .sort((p, q) => p.sill - q.sill)) {
+      if (o.sill > from) parts.push(wallBox(wall, a, b, from, o.sill - from));
+      from = o.head;
+    }
+    if (from < height) parts.push(wallBox(wall, a, b, from, height - from));
   }
-  if (end > from) parts.push(wallBox(wall, from, end, 0, height));
   return parts;
 }
