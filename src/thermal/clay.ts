@@ -5,8 +5,8 @@ import { AIR_HEAT } from "./airflow.ts";
 export const VAPORISE = 2.43e6;
 /** Vapour pressure that air gains for each degree it cools by evaporation, Pa. */
 export const ADDED_VAPOUR = 62;
-/** Outside temperature above which the tubes are wetted, C. */
-export const WET_ABOVE = 27;
+/** Outside temperature above which the tubes are wetted, C. High enough to spend water only in the hottest hours. */
+export const WET_ABOVE = 38;
 /** Share of the tubes' surface that stays wet. */
 const WETTED = 0.8;
 /** Pressure lost by turning down into the shaft, and at the turn into a narrow lane, in velocity heads. */
