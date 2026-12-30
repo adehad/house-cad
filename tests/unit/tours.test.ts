@@ -4,6 +4,7 @@ import {
   ROOF_HOLES,
   SLAB_HOLES,
   WALKER,
+  WHEELCHAIR,
   buildWorld,
   coreWalls,
   flatObstacles,
@@ -17,6 +18,7 @@ import { simulate, windAtLantern } from "../../src/thermal/simulate.ts";
 import { AIR_HOUR, airCase, airTour } from "../../src/tours/air.ts";
 import { arrivalWalks, arrivalsTour, roomsOn } from "../../src/tours/arrivals.ts";
 import { trackThrough, type Point } from "../../src/tours/track.ts";
+import { wheelRoutes, wheelsTour } from "../../src/tours/wheels.ts";
 import type { Box } from "../../src/walls.ts";
 
 const house = { x: 0, y: 0, w: WIDTH, d: DEPTH };
@@ -41,7 +43,7 @@ const TOURS = [
     const result = simulate(c);
     return ([0, 1] as const).map((flat) => ({ road: c.road, ...airTour(c, result, flat) }));
   }),
-  ...ROADS.flatMap((road) => [arrivalsTour(road)].map((t) => ({ road, ...t }))),
+  ...ROADS.flatMap((road) => [arrivalsTour(road), wheelsTour(road)].map((t) => ({ road, ...t }))),
 ];
 
 test("no tour takes the eye into anything solid", () => {
@@ -91,6 +93,12 @@ function missedBy(road: "C" | "D", body: Body, points: Point[]) {
   const end = points.at(-1)!;
   return Math.hypot(me.x - end[0], me.y - end[1], me.z - end[2]);
 }
+
+test("the wheelchair tour can be driven from the street to the roof", () => {
+  for (const road of ROADS)
+    for (const [leg, { points }] of Object.entries(wheelRoutes(road)))
+      expect(missedBy(road, WHEELCHAIR, points), `${leg}, road ${road}`).toBeLessThan(0.1);
+});
 
 test("guest and family can walk to their seats, and share no room", () => {
   for (const road of ROADS) {

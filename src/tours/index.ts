@@ -3,6 +3,7 @@ import { simulateSlowly } from "../thermal/simulate.ts";
 import { airCase, airTour } from "./air.ts";
 import { arrivalsTour } from "./arrivals.ts";
 import type { Tour } from "./track.ts";
+import { wheelsTour } from "./wheels.ts";
 
 type House = { road: RoadSide; neighbours: boolean };
 type Prepare = (house: House, wanted: () => boolean) => Tour | Promise<Tour | undefined>;
@@ -18,6 +19,7 @@ const air =
 /** Each tour by the name its button in the page carries. */
 export const TOURS = {
   arrivals: ({ road }) => arrivalsTour(road),
+  wheels: ({ road }) => wheelsTour(road),
   "air-1": air(0),
   "air-2": air(1),
 } satisfies Record<string, Prepare>;
