@@ -33,13 +33,15 @@ const ASLEEP = [22, 5] as const;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("view");
 const still = matchMedia("(prefers-reduced-motion: reduce)");
+/** Phones and tablets have the least time to spare for building shaders. */
+const touch = matchMedia("(pointer: coarse)").matches;
 
 /** Milliseconds a frame may take on average before the picture gets simpler. A 60 Hz screen draws one in 17. */
 const SLOW_FRAME = 20;
 
 async function start() {
   const camera = new THREE.PerspectiveCamera(68, 1, 0.06, 5000);
-  const house = await HouseScene.create(canvas, camera);
+  const house = await HouseScene.create(canvas, camera, touch);
   const orbit = new OrbitControls(camera, canvas);
   orbit.enabled = false;
   orbit.maxPolarAngle = 1.52;
@@ -277,7 +279,7 @@ async function start() {
 
   let last = performance.now();
   let pace = 0;
-  let simple = false;
+  let simple = touch;
   house.renderer.setAnimationLoop((now) => {
     const elapsed = now - last;
     const dt = Math.min(0.05, elapsed / 1000);
