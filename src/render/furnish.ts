@@ -5,7 +5,16 @@ import { FURNITURE, type Furniture } from "../furniture.ts";
 import { Batch } from "./batch.ts";
 import type { MaterialName } from "./materials.ts";
 
-type Local = (m: MaterialName, u: number, v: number, z: number, lu: number, lv: number, h: number) => void;
+type Local = (
+  m: MaterialName,
+  u: number,
+  v: number,
+  z: number,
+  lu: number,
+  lv: number,
+  h: number,
+  shape?: "box" | "cushion",
+) => void;
 
 /** Lets a piece be drawn with v = 0 at its back edge and u along it. */
 function local(b: Batch, f: Furniture): { put: Local; length: number; depth: number } {
@@ -15,9 +24,9 @@ function local(b: Batch, f: Furniture): { put: Local; length: number; depth: num
   return {
     length,
     depth,
-    put(m, u, v, z, lu, lv, h) {
+    put(m, u, v, z, lu, lv, h, shape = "box") {
       const from = f.back === "C" ? f.x + f.w - v - lv : f.back === "D" ? f.y + f.d - v - lv : v;
-      b.box(
+      b[shape](
         m,
         sideways
           ? { x: f.back === "A" ? f.x + v : from, y: f.y + u, z: f.z + z, w: lv, d: lu, h }
@@ -27,62 +36,34 @@ function local(b: Batch, f: Furniture): { put: Local; length: number; depth: num
   };
 }
 
+/** Blades that rise from one spot and arch over. */
 function plant(b: Batch, x: number, y: number, z: number, size: number, seed: number) {
-  const leaves = 9;
+  const leaves = 11;
+  const steps = 5;
   for (let i = 0; i < leaves; i++) {
-    const turn = (i / leaves) * Math.PI * 2 + seed;
-    const lean = 0.35 + ((i * 7 + seed * 3) % 5) * 0.13;
-    const length = size * (0.7 + ((i * 3) % 4) * 0.13);
-    const g = new THREE.BufferGeometry();
-    const width = length * 0.13;
-    g.setAttribute(
-      "position",
-      new THREE.Float32BufferAttribute(
-        [
-          0,
-          0,
-          0,
-          width,
-          length * 0.55,
-          0,
-          0,
-          length * 0.6,
-          0.05 * length,
-          0,
-          0,
-          0,
-          0,
-          length * 0.6,
-          0.05 * length,
-          -width,
-          length * 0.55,
-          0,
-          width,
-          length * 0.55,
-          0,
-          0,
-          length,
-          -0.08 * length,
-          0,
-          length * 0.6,
-          0.05 * length,
-          0,
-          length * 0.6,
-          0.05 * length,
-          0,
-          length,
-          -0.08 * length,
-          -width,
-          length * 0.55,
-          0,
-        ],
-        3,
-      ),
-    );
-    g.rotateX(lean);
+    const turn = i * 2.4 + seed;
+    const length = size * (0.75 + ((i * 3) % 4) * 0.13);
+    const width = length * 0.075;
+    const g = new THREE.PlaneGeometry(2, 1, 2, steps);
+    const p = g.getAttribute("position");
+    let out = 0;
+    let up = 0;
+    for (let row = 0; row <= steps; row++) {
+      const along = row / steps;
+      const lean = 0.15 + (i / leaves) * 0.55 + along * (0.5 + ((i * 7) % 5) * 0.12);
+      const half = width * Math.sin(Math.PI * (0.18 + 0.82 * along)) ** 0.8;
+      for (let side = 0; side < 3; side++) {
+        const across = (side - 1) * half;
+        const fold = Math.abs(across) * 0.45;
+        const from = (steps - row) * 3 + side;
+        p.setXYZ(from, across, up + fold * Math.sin(lean), out - fold * Math.cos(lean));
+      }
+      out += (Math.sin(lean) * length) / steps;
+      up += (Math.cos(lean) * length) / steps;
+    }
+    g.computeVertexNormals();
     g.rotateY(turn);
     g.translate(x, z, y);
-    g.computeVertexNormals();
     b.add("leaf", g);
   }
 }
@@ -111,7 +92,7 @@ const draw: Record<Furniture["kind"], (b: Batch, f: Furniture) => void> = {
     put("cushion", 0.01, depth * 0.52, top + 0.03, length - 0.02, depth * 0.45, 0.19);
     const pillows = length > 1.2 ? 2 : 1;
     for (let i = 0; i < pillows; i++)
-      put("pillow", (length / pillows) * i + 0.14, 0.12, f.h, length / pillows - 0.28, 0.36, 0.11);
+      put("pillow", (length / pillows) * i + 0.14, 0.12, f.h, length / pillows - 0.28, 0.36, 0.13, "cushion");
   },
   desk(b, f) {
     const { put, length, depth } = local(b, f);
@@ -139,9 +120,9 @@ const draw: Record<Furniture["kind"], (b: Batch, f: Furniture) => void> = {
     const seats = Math.max(1, Math.round(length / 0.85));
     const w = length / seats;
     for (let i = 0; i < seats; i++) {
-      put("cushion", i * w + 0.01, 0, 0.14, w - 0.02, depth, f.h - 0.14);
-      put("cushion", i * w + 0.03, 0, f.h, w - 0.06, 0.16, 0.36);
-      if (i % 2) put("pillow", i * w - 0.14, 0.17, f.h, 0.28, 0.34, 0.2);
+      put("cushion", i * w + 0.01, 0, 0.14, w - 0.02, depth, f.h - 0.16, "cushion");
+      put("cushion", i * w + 0.02, 0, f.h - 0.02, w - 0.04, 0.17, 0.38, "cushion");
+      if (i % 2) put("pillow", i * w - 0.2, 0.16, f.h, 0.4, 0.16, 0.32, "cushion");
     }
   },
   worktop(b, f) {
@@ -227,7 +208,7 @@ const draw: Record<Furniture["kind"], (b: Batch, f: Furniture) => void> = {
     b.add("brass", new THREE.SphereGeometry(0.08, 16, 12).translate(f.x + f.w / 2, f.h + 0.1, f.y + f.d / 2));
   },
   planter(b, f) {
-    b.box("plaster", f);
+    b.box("plaster", f, 0.015);
     b.box("soil", { x: f.x + 0.04, y: f.y + 0.04, w: f.w - 0.08, d: f.d - 0.08, z: f.h, h: 0.01 });
     const along = Math.max(f.w, f.d);
     const count = Math.round(along / 0.32);
