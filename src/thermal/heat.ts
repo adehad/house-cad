@@ -54,5 +54,9 @@ export const HEAT_SOURCES: HeatSource[] = [
 export const isOn = (s: HeatSource, hour: number) =>
   s.hours.some(([from, to]) => (from < to ? hour >= from && hour < to : hour >= from || hour < to));
 
+/** Whether anyone is in a room, which is when its fan runs. */
+export const isOccupied = (sources: HeatSource[], room: string, hour: number) =>
+  sources.some((s) => s.room === room && s.icon === "person" && s.watts > 0 && isOn(s, hour));
+
 /** Hours when the kitchen hood runs. */
 export const HOOD_HOURS = HEAT_SOURCES.find((s) => s.id === "kitchen-hob")!;

@@ -25,7 +25,8 @@ import {
   type Gap,
 } from "./building.ts";
 import { Slab } from "./conduction.ts";
-import { HEAT_SOURCES, HOOD_HOURS, isOn, type HeatSource } from "./heat.ts";
+import { FANS } from "../fittings.ts";
+import { HEAT_SOURCES, HOOD_HOURS, isOccupied, isOn, type HeatSource } from "./heat.ts";
 import { solve } from "./linear.ts";
 import { DAY_OF_YEAR, STATIONS, atHour, type Season } from "./weather.ts";
 
@@ -35,18 +36,22 @@ export type Case = {
   season: Season;
   windows: Windows;
   cooling: boolean;
+  /** Air temperature the AC units hold. */
+  coolTo: number;
+  fans: boolean;
   road: Side;
   neighbours: boolean;
   sources: HeatSource[];
 };
 
-export const COOL_TO = 26;
 /** Hours when windows are open in the night setting. */
 export const NIGHT_AIR: [number, number] = [19, 7];
 export const STEPS = 96;
 
 const STEP = 86400 / STEPS;
 const COOLING_LIMIT = 3500;
+/** Electricity one ceiling fan uses, all of which ends up as heat in the room. */
+const FAN_WATTS = 35;
 /** Heat moved per unit of electricity by a split unit. */
 const COOLING_RATIO = 3;
 /** Furniture and the thin top layer of finishes follow the air closely, so they count as extra air. */
@@ -91,8 +96,8 @@ export type Result = {
   outside: Float32Array;
   gains: Gains[][];
   flows: Flow[][];
-  /** Electricity for cooling over the day, kWh. */
-  electricity: number;
+  /** Electricity over the day in both flats, kWh. */
+  electricity: { cooling: number; fans: number };
   /** Heat gained by the whole building over the day as a share of all heat that moved. Near 0 when settled. */
   drift: number;
   days: number;
@@ -204,6 +209,14 @@ export function* simulateDays(c: Case): Generator<void, Result> {
     const things = new Float64Array(n);
     for (const s of c.sources)
       if (isOn(s, hour)) ZONES.forEach((z, i) => z.room === s.room && (things[i]! += s.watts));
+    let fanPower = 0;
+    if (c.fans)
+      ZONES.forEach((z, i) => {
+        if (!isOccupied(c.sources, z.room, hour)) return;
+        const watts = FANS.filter((f) => f.room === z.room).length * FAN_WATTS;
+        things[i]! += watts;
+        fanPower += watts;
+      });
     const sun = new Float64Array(n);
     const glass = new Float64Array(n);
     for (const gap of GAPS) {
@@ -217,7 +230,7 @@ export function* simulateDays(c: Case): Generator<void, Result> {
       const l = light(s.face, s.z);
       return l.sun * (s.face === "roof" ? SOAK.roof : SOAK.wall) + l.sky;
     });
-    return { outside, links, extracts, things, sun, glass, outerSun };
+    return { outside, links, extracts, things, fanPower, sun, glass, outerSun };
   });
 
   let air: Float64Array = new Float64Array(n).fill(start);
@@ -230,7 +243,7 @@ export function* simulateDays(c: Case): Generator<void, Result> {
     outside: Float32Array.from(times, (t) => t.outside),
     gains: [],
     flows: [],
-    electricity: 0,
+    electricity: { cooling: 0, fans: times.reduce((s, t) => s + (t.fanPower * STEP) / 3.6e6, 0) },
     drift: 0,
     days: 0,
   };
@@ -241,7 +254,7 @@ export function* simulateDays(c: Case): Generator<void, Result> {
     let moved = 0;
     result.gains = [];
     result.flows = [];
-    result.electricity = 0;
+    result.electricity.cooling = 0;
 
     times.forEach((t, k) => {
       const fresh = solveAir(t.links, air, t.outside, t.extracts, pressures);
@@ -296,7 +309,7 @@ export function* simulateDays(c: Case): Generator<void, Result> {
         return { ready, la, lb, direct };
       });
 
-      const { next, cooling } = withCooling(m, rhs, rejects, n);
+      const { next, cooling } = withCooling(m, rhs, rejects, c.coolTo, n);
       const structure = new Float64Array(n);
       SURFACES.forEach((s, i) => {
         const { ready, la, lb, direct } = steps[i]!;
@@ -330,7 +343,7 @@ export function* simulateDays(c: Case): Generator<void, Result> {
         const inside = g.sun + g.things + g.cooling + t.glass[i]! * (t.outside - next[i]!);
         gained += inside;
         moved += g.sun + g.things - g.cooling;
-        result.electricity -= (g.cooling * STEP) / 3.6e6 / COOLING_RATIO;
+        result.electricity.cooling -= (g.cooling * STEP) / 3.6e6 / COOLING_RATIO;
       });
       const leaving = outflow(t.links, flow!, exchange, t.extracts, next, t.outside);
       gained -= leaving;
@@ -386,7 +399,7 @@ function outflow(
 }
 
 /** Finds the air temperatures, holding cooled rooms at the set temperature up to what a unit can do. */
-function withCooling(m: Float64Array, rhs: Float64Array, cooled: boolean[], n: number) {
+function withCooling(m: Float64Array, rhs: Float64Array, cooled: boolean[], coolTo: number, n: number) {
   const mode: ("off" | "hold" | "full")[] = cooled.map(() => "off");
   const cooling = new Float64Array(n);
   for (let round = 0; ; round++) {
@@ -397,7 +410,7 @@ function withCooling(m: Float64Array, rhs: Float64Array, cooled: boolean[], n: n
       if (s !== "hold") return;
       a.fill(0, i * n, i * n + n);
       a[i * n + i] = 1;
-      b[i] = COOL_TO;
+      b[i] = coolTo;
     });
     const next = solve(a, b, n);
     let settled = true;
@@ -406,7 +419,7 @@ function withCooling(m: Float64Array, rhs: Float64Array, cooled: boolean[], n: n
       let need = -rhs[i]!;
       for (let j = 0; j < n; j++) need += m[i * n + j]! * next[j]!;
       cooling[i] = s === "off" ? 0 : need;
-      if (s === "off" && next[i]! > COOL_TO + 1e-6) mode[i] = "hold";
+      if (s === "off" && next[i]! > coolTo + 1e-6) mode[i] = "hold";
       else if (s === "hold" && need > 1e-6) mode[i] = "off";
       else if (s === "hold" && need < -COOLING_LIMIT - 1e-6) mode[i] = "full";
       else return;
@@ -421,6 +434,8 @@ export const DEFAULT_CASE: Case = {
   season: "spring",
   windows: "open",
   cooling: false,
+  coolTo: 26,
+  fans: true,
   road: "D",
   neighbours: true,
   sources: HEAT_SOURCES,

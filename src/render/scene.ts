@@ -16,7 +16,9 @@ import { TURNING_RADIUS, turningCircles } from "../audit.ts";
 import { LEVELS, type LevelId } from "../nav.ts";
 import type { Sun } from "../sun.ts";
 import { Batch } from "./batch.ts";
-import { LAMPS, furnishFlat } from "./furnish.ts";
+import { LIGHTS } from "../fittings.ts";
+import { FanView } from "./fans.ts";
+import { furnishFlat, lampAt } from "./furnish.ts";
 import { HeatView } from "./heat.ts";
 import { createMaterials, type MaterialName } from "./materials.ts";
 import { buildFlat, buildGround, buildGroundStairs, buildRoof } from "./shell.ts";
@@ -34,7 +36,7 @@ const OUTDOOR = new Set<MaterialName>([
   "stone",
   "tank",
 ]);
-const LAMP_LIGHTS = 5;
+const LAMP_LIGHTS = 8;
 const CENTRE = new THREE.Vector3(WIDTH / 2, 0, DEPTH / 2);
 
 export type RoadSide = Extract<Side, "C" | "D">;
@@ -44,6 +46,7 @@ export class HouseScene {
   readonly renderer: THREE.WebGPURenderer;
   readonly heat = new HeatView();
   private readonly materials = createMaterials();
+  readonly fans = new FanView(this.materials);
   private readonly levels: Record<LevelId, THREE.Group>;
   private readonly circles = new THREE.Group();
   private readonly sky = new SkyMesh();
@@ -83,8 +86,8 @@ export class HouseScene {
       flat2: this.flat(FLATS[1]),
       roof: this.group(buildRoof, ROOF),
     };
-    this.levels.flat1.add(this.heat.flats[0]);
-    this.levels.flat2.add(this.heat.flats[1]);
+    this.levels.flat1.add(this.heat.flats[0], this.fans.flats[0]);
+    this.levels.flat2.add(this.heat.flats[1], this.fans.flats[1]);
     this.scene.add(...Object.values(this.levels), this.fill, this.sunLight, this.sunLight.target);
     this.addCircles();
 
@@ -260,7 +263,10 @@ export class HouseScene {
   /** Lights the lamps nearest to the viewer and opens the exposure indoors. */
   follow(x: number, y: number, z: number, indoors: boolean) {
     const near = FLATS.flatMap((base) =>
-      LAMPS.map(([lx, ly, lz]) => new THREE.Vector3(lx, base + lz - 0.15, ly)),
+      LIGHTS.map((l) => {
+        const [lx, ly] = lampAt(l);
+        return new THREE.Vector3(lx, base + l.z - 0.12, ly);
+      }),
     )
       .map((p) => ({ p, d: Math.hypot(p.x - x, p.z - y, (p.y - z) * 3) }))
       .sort((a, b) => a.d - b.d);
@@ -269,7 +275,7 @@ export class HouseScene {
       light.intensity = 2.2 + 7 * this.night;
     });
     this.renderer.toneMappingExposure = indoors ? 1.1 : 0.8 + 0.6 * this.night;
-    this.fill.intensity = (0.2 + 0.25 * (1 - this.night)) * (indoors ? 0.55 : 1);
+    this.fill.intensity = indoors ? 0.25 + 0.15 * this.night : 0.45 - 0.25 * this.night;
   }
 
   render() {

@@ -8,6 +8,7 @@ import {
   type AirLink,
 } from "../../src/thermal/airflow.ts";
 import { GAPS, LAYERS, SURFACES, ZONES, zoneOf } from "../../src/thermal/building.ts";
+import { effectiveTemperature, underFan } from "../../src/thermal/comfort.ts";
 import { Slab } from "../../src/thermal/conduction.ts";
 import { DEFAULT_CASE, STEPS, simulate, type Case } from "../../src/thermal/simulate.ts";
 import { DEPTH, WIDTH } from "../../src/plan.ts";
@@ -123,5 +124,35 @@ test("changes to the house push temperatures the right way", () => {
   expect(peak(run({ neighbours: false }), bed)).toBeGreaterThan(peak(plain, bed));
   const cooled = run({ cooling: true });
   expect(peak(cooled, bed)).toBeLessThan(26.1);
-  expect(cooled.electricity).toBeGreaterThan(0);
+  expect(cooled.electricity.cooling).toBeGreaterThan(0);
+}, 30_000);
+
+test("comfort matches the validation table in ASHRAE 55", () => {
+  // Air, radiant, humidity %, speed, activity, clothing, expected. The table allows 0.5 either way.
+  const table = [
+    [25, 25, 50, 0.15, 1, 0.5, 23.8],
+    [0, 25, 50, 0.15, 1, 0.5, 12.1],
+    [30, 25, 50, 0.15, 1, 0.5, 26.4],
+    [40, 25, 50, 0.15, 1, 0.5, 34.3],
+    [25, 25, 10, 0.15, 1, 0.5, 23.3],
+    [25, 25, 90, 0.15, 1, 0.5, 24.9],
+    [25, 25, 50, 0.6, 1, 0.5, 21.3],
+    [25, 25, 50, 1.1, 1, 0.5, 20.2],
+    [25, 25, 50, 3, 1, 0.5, 18.6],
+    [25, 40, 50, 0.15, 1, 0.5, 31.6],
+    [25, 25, 50, 0.15, 1, 1, 27.2],
+    [25, 25, 50, 0.15, 2, 0.5, 25.9],
+    [29, 25, 50, 1.1, 1.5, 0.5, 25],
+  ] as const;
+  for (const [air, radiant, humidity, speed, activity, clothing, expected] of table) {
+    const vapour = humidity * 1.33322 * Math.exp(18.6686 - 4030.183 / (air + 235));
+    const got = effectiveTemperature(air, radiant, speed, vapour, { activity, clothing });
+    expect(Math.abs(got - expected)).toBeLessThan(0.5);
+  }
+});
+
+test("a fan makes a room feel cooler but adds its own heat", () => {
+  expect(underFan(30, 1200)).toBeLessThan(28.5);
+  const bed = zoneOf(1, "bed1");
+  expect(peak(run({ fans: true }), bed)).toBeGreaterThanOrEqual(peak(run({ fans: false }), bed));
 }, 30_000);

@@ -43,6 +43,7 @@ def average_day(rows: list[list[str]], shift: float) -> dict[str, list[float]]:
     raw = lambda f: [sum(map(f, group)) / len(group) for group in by_hour]
     mean = lambda f: moved(raw(f), shift)
     day = {name: mean(lambda r, c=column: float(r[c])) for name, column in COLUMNS.items()}
+    day["vapour"] = mean(lambda r: 610.94 * math.exp(17.625 * float(r[7]) / (float(r[7]) + 243.04)))
     # Sunlight in these files is up to half an hour out from the longitude, so centre it on solar noon.
     beam = raw(lambda r: float(r[SUNLIGHT["beam"]]))
     noon = sum(v * (h + 0.5) for h, v in enumerate(beam)) / sum(beam)

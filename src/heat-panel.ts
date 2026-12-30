@@ -1,10 +1,11 @@
 import { icon } from "./icons.ts";
+import { FANS } from "./fittings.ts";
 import type { Side } from "./plan.ts";
 import { AIR_COLOUR, SCALE, type HeatView } from "./render/heat.ts";
 import { ZONES, zoneOf } from "./thermal/building.ts";
+import { underFan } from "./thermal/comfort.ts";
 import { HEAT_SOURCES, type HeatSource } from "./thermal/heat.ts";
 import {
-  COOL_TO,
   DEFAULT_CASE,
   STEPS,
   simulateDays,
@@ -13,7 +14,7 @@ import {
   type Result,
   type Windows,
 } from "./thermal/simulate.ts";
-import { STATIONS } from "./thermal/weather.ts";
+import { STATIONS, atHour } from "./thermal/weather.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const degrees = (v: number) => `${v.toFixed(1)} °C`;
@@ -45,9 +46,18 @@ export class HeatPanel {
     private readonly redraw: () => void,
     still: boolean,
     private readonly pickHour: (hour: number) => void,
+    turnFans: (on: boolean) => void,
   ) {
     view.still = still;
-    $("cool-to").textContent = `${COOL_TO} °C`;
+    const coolTo = $<HTMLSelectElement>("cool-to");
+    for (let t = 24; t <= 30; t++) coolTo.append(new Option(`${t} °C`, String(t)));
+    coolTo.value = String(this.case.coolTo);
+    coolTo.addEventListener("change", () => this.setHouse({ coolTo: Number(coolTo.value) }));
+    $("fans").addEventListener("change", (e) => {
+      const fans = (e.target as HTMLInputElement).checked;
+      this.setHouse({ fans });
+      turnFans(fans);
+    });
 
     const rooms = $<HTMLSelectElement>("heat-room");
     for (const flat of [0, 1]) {
@@ -89,7 +99,9 @@ export class HeatPanel {
   }
 
   setHouse(
-    change: Partial<Pick<Case, "season" | "road" | "neighbours" | "station" | "windows" | "cooling">>,
+    change: Partial<
+      Pick<Case, "season" | "road" | "neighbours" | "station" | "windows" | "cooling" | "coolTo" | "fans">
+    >,
   ) {
     const next = { ...this.case, ...change };
     if (Object.keys(change).every((k) => next[k as keyof Case] === this.case[k as keyof Case])) return;
@@ -156,16 +168,31 @@ export class HeatPanel {
     const k = this.step();
     $("heat-now").textContent = r ? degrees(r.air[k * ZONES.length + this.zone]!) : "";
     $("heat-outside").textContent = r ? degrees(r.outside[k]!) : "";
-    $("electricity").hidden = !r || !this.case.cooling;
+    $("electricity").hidden = !r || !(this.case.cooling || this.case.fans);
+    this.showFan(r?.air[k * ZONES.length + this.zone]);
     this.listParts(r?.gains[k]![this.zone]);
     const mark = document.getElementById("heat-mark");
     if (mark) for (const end of ["x1", "x2"]) mark.setAttribute(end, String(x(this.hour)));
     if (!r) return;
-    $("electricity").textContent =
-      `Uses about ${r.electricity.toFixed(0)} kWh of electricity a day in both flats.`;
+    const { cooling, fans } = r.electricity;
+    const uses = [
+      this.case.cooling && `AC about ${cooling.toFixed(0)} kWh`,
+      this.case.fans && `fans about ${fans.toFixed(0)} kWh`,
+    ].filter(Boolean);
+    $("electricity").textContent = `Electricity a day, both flats: ${uses.join(", ")}.`;
     this.view.colour(r.air.subarray(k * ZONES.length, (k + 1) * ZONES.length));
     this.view.setFlows(r.flows[k]!);
     this.redraw();
+  }
+
+  private showFan(air: number | undefined) {
+    const { room } = ZONES[this.zone]!;
+    const shown = air !== undefined && this.case.fans && FANS.some((f) => f.room === room);
+    $("heat-feels").hidden = !shown;
+    if (!shown) return;
+    const day = STATIONS.find((s) => s.id === this.case.station)!.seasons[this.case.season];
+    const felt = underFan(air, atHour(day.vapour, this.hour));
+    $("heat-feels").textContent = `Feels like ${degrees(felt)} under the fan`;
   }
 
   private listParts(gains: Gains | undefined) {

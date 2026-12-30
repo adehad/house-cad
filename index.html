@@ -71,6 +71,7 @@
         <output id="heat-now"></output>
         <span>Outside <output id="heat-outside"></output></span>
       </p>
+      <p id="heat-feels"></p>
       <div id="heat-chart"></div>
       <div class="segments" role="radiogroup" aria-label="Windows">
         <label
@@ -84,9 +85,16 @@
         <label><input type="radio" name="windows" value="shut" /><span data-icon="close">Shut</span></label>
       </div>
       <label class="check"
-        ><input type="checkbox" id="cooling" /><span data-icon="snow"
-          ><span>Cool rooms to <b id="cool-to"></b></span></span
-      ></label>
+        ><input type="checkbox" id="fans" checked /><span data-icon="fan"
+          >Ceiling fans, while someone is in</span
+        ></label
+      >
+      <div class="row">
+        <label class="check"
+          ><input type="checkbox" id="cooling" /><span data-icon="snow">AC, cooling rooms to</span></label
+        >
+        <select id="cool-to" aria-label="AC temperature"></select>
+      </div>
       <p id="electricity" hidden></p>
       <h3>What warms and cools it now</h3>
       <table id="heat-parts"></table>

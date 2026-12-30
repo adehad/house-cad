@@ -20,7 +20,7 @@ bun run dev
 
 ## Change the house
 
-`src/plan.ts` holds the rooms, openings, levels and pillars. Walls, collisions, access checks and the 3D view all follow from it. Furniture is in `src/furniture.ts`.
+`src/plan.ts` holds the rooms, openings, levels and pillars. Walls, collisions, access checks and the 3D view all follow from it. Furniture is in `src/furniture.ts`, and ceiling fans and lights are in `src/fittings.ts`.
 
 ## Heat and air
 

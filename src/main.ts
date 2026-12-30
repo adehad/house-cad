@@ -201,10 +201,13 @@ async function start() {
     b.addEventListener("click", () => setMode(b.dataset["mode"] as Mode));
 
   const time = $<HTMLInputElement>("time");
-  const heat = new HeatPanel(house.heat, redraw, still.matches, (hour) => {
+  const pickHour = (hour: number) => {
     time.value = String(hour);
     setSun();
-  });
+  };
+  const turnFans = (on: boolean) => (house.fans.on = on && !still.matches);
+  const heat = new HeatPanel(house.heat, redraw, still.matches, pickHour, turnFans);
+  turnFans(true);
   $("heat-button").addEventListener("click", () => {
     if (mode === "overview" && heat.open) frameOverview();
   });
@@ -276,6 +279,9 @@ async function start() {
       camera.position.set(me.x, me.z + EYE[mode], me.y);
     }
     if (house.heat.move(dt)) dirty = true;
+    const storey = levelOf(me.z);
+    if (mode !== "overview" && (storey === "flat1" || storey === "flat2"))
+      if (house.fans.spin(storey === "flat1" ? 0 : 1, dt)) dirty = true;
     if (!dirty) return;
     dirty = false;
     // Sustained slow frames drop corner shading first, then drawing resolution.

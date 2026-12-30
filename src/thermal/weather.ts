@@ -1,9 +1,9 @@
 import stations from "./weather.json";
 
 export type Season = "summer" | "spring" | "winter";
-/** Hourly means in solar time. Each value belongs to the middle of its hour. */
+/** Hourly means in solar time. Vapour is water vapour pressure in Pa. Each value belongs to the middle of its hour. */
 export type Day = Record<
-  "air" | "infrared" | "beam" | "diffuse" | "wind" | "fromEast" | "fromNorth",
+  "air" | "vapour" | "infrared" | "beam" | "diffuse" | "wind" | "fromEast" | "fromNorth",
   number[]
 >;
 export type Station = { id: string; name: string; period: string; seasons: Record<Season, Day> };

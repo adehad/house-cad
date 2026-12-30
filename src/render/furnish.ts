@@ -1,25 +1,9 @@
 import * as THREE from "three";
 import { CEILING, PERGOLA } from "../plan.ts";
+import { BLADES, FANS, LIGHTS, type Light } from "../fittings.ts";
 import { FURNITURE, type Furniture } from "../furniture.ts";
 import { Batch } from "./batch.ts";
 import type { MaterialName } from "./materials.ts";
-
-/** Hanging lamps, as [x, y, height above the floor]. */
-export const LAMPS: [number, number, number][] = [
-  [1.65, 6.9, 2.35],
-  [1.65, 10.3, 2.35],
-  [7.2, 5.9, 2.3],
-  [7.2, 12.8, 2.3],
-  [6.7, 3.6, 2.35],
-  [11.2, 6.7, 2.35],
-  [11.9, 12.4, 2.3],
-  [9.9, 15.3, 2.3],
-  [6.7, 17, 2.25],
-  [12.5, 17.9, 2.35],
-  [4.05, 9.5, 2.35],
-  [3.9, 14.95, 2.35],
-  [9.9, 4.25, 2.35],
-];
 
 type Local = (m: MaterialName, u: number, v: number, z: number, lu: number, lv: number, h: number) => void;
 
@@ -297,11 +281,51 @@ export function furnishFlat(b: Batch) {
   for (const f of FURNITURE) draw[f.kind](b, f);
   rugs(b);
   rail(b);
-  for (const [x, y, z] of LAMPS) {
-    b.add("glow", new THREE.OctahedronGeometry(0.11, 1).translate(x, z, y));
-    b.add("brass", new THREE.CylinderGeometry(0.02, 0.13, 0.1, 8).translate(x, z + 0.13, y));
-    b.box("brass", { x: x - 0.005, y: y - 0.005, z: z + 0.15, w: 0.01, d: 0.01, h: CEILING - z - 0.15 });
+  for (const l of LIGHTS) lamp(b, l);
+  for (const f of FANS) {
+    b.add(
+      "brass",
+      new THREE.CylinderGeometry(0.015, 0.015, CEILING - BLADES, 8).translate(
+        f.x,
+        (CEILING + BLADES) / 2,
+        f.y,
+      ),
+    );
+    b.add("brass", new THREE.CylinderGeometry(0.07, 0.05, 0.06, 16).translate(f.x, CEILING - 0.03, f.y));
   }
+}
+
+function lamp(b: Batch, l: Light) {
+  const [x, y] = lampAt(l);
+  if (l.faces) {
+    const [dx, dy] = l.faces;
+    const back = 0.09;
+    b.box("brass", {
+      x: x - dx * back - (dx ? 0.012 : 0.05),
+      y: y - dy * back - (dy ? 0.012 : 0.05),
+      z: l.z - 0.12,
+      w: dx ? 0.024 : 0.1,
+      d: dy ? 0.024 : 0.1,
+      h: 0.24,
+    });
+    b.box("brass", {
+      x: x - 0.01 - (dx > 0 ? back : 0),
+      y: y - 0.01 - (dy > 0 ? back : 0),
+      z: l.z - 0.1,
+      w: dx ? back + 0.02 : 0.02,
+      d: dy ? back + 0.02 : 0.02,
+      h: 0.02,
+    });
+    b.add("glow", new THREE.CylinderGeometry(0.06, 0.045, 0.17, 12).translate(x, l.z + 0.01, y));
+    return;
+  }
+  b.add("brass", new THREE.CylinderGeometry(0.17, 0.17, 0.04, 24).translate(x, CEILING - 0.02, y));
+  b.add("glow", new THREE.CylinderGeometry(0.15, 0.12, 0.07, 24).translate(x, CEILING - 0.075, y));
+}
+
+/** The middle of a lamp's shade, which stands off its wall. */
+export function lampAt({ x, y, faces }: Light): [number, number] {
+  return faces ? [x + faces[0] * 0.17, y + faces[1] * 0.17] : [x, y];
 }
 
 export { plant };
