@@ -186,6 +186,7 @@ export function createMaterials() {
       map: texture(512, 2, mottled("#bfae93", ["rgba(130,112,88,.13)", "rgba(228,214,190,.14)"], 220, 23)),
     }),
     timber: std({ map: texture(256, 0.8, wood("#80522d", "#3c2210", 4)), roughness: 0.65 }),
+    blind: std({ color: "#f4efe4", side: THREE.DoubleSide, roughness: 0.8 }),
     slat: std({ color: "#9a6a3c", side: THREE.DoubleSide, roughness: 0.75 }),
     lattice: std({
       color: "#7a4c28",
@@ -204,6 +205,7 @@ export function createMaterials() {
     brass: std({ color: "#c08f3e", roughness: 0.3, metalness: 0.85 }),
     glass: std({ color: "#bfe0df", roughness: 0.05, transparent: true, opacity: 0.2, depthWrite: false }),
     glow: std({ color: "#ffd89a", emissive: "#ffb44d", emissiveIntensity: 0.4 }),
+    passageGlow: std({ color: "#ffd89a", emissive: "#ffb44d", emissiveIntensity: 0.4 }),
     soil: std({ color: "#6d4c33" }),
     leaf: std({ color: "#4f7a3a", side: THREE.DoubleSide }),
     frond: std({ color: "#6f8a45", side: THREE.DoubleSide }),

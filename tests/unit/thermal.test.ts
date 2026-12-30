@@ -156,3 +156,15 @@ test("a fan makes a room feel cooler but adds its own heat", () => {
   const bed = zoneOf(1, "bed1");
   expect(peak(run({ fans: true }), bed)).toBeGreaterThanOrEqual(peak(run({ fans: false }), bed));
 }, 30_000);
+
+test("private blinds let most of the breeze through and closed ones stop it", () => {
+  const through = (blinds: Case["blinds"]) => {
+    const r = run({ blinds });
+    const gap = r.flows[0]!.map((f, i) => [f, i] as const).filter(([f]) => f.gap.id === "1-bed1-inner");
+    return r.flows.reduce((t, flows) => t + gap.reduce((s, [, i]) => s + flows[i]!.kg, 0), 0);
+  };
+  const raised = through("raised");
+  expect(through("private")).toBeGreaterThan(raised * 0.6);
+  expect(through("private")).toBeLessThan(raised);
+  expect(through("closed")).toBeLessThan(raised * 0.3);
+}, 30_000);

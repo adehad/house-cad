@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { CEILING, PERGOLA } from "../plan.ts";
-import { BLADES, FANS, LIGHTS, type Light } from "../fittings.ts";
+import { BLADES, FANS, FOOT_LIGHTS, LIGHTS, PASSAGES, type Light } from "../fittings.ts";
 import { FURNITURE, type Furniture } from "../furniture.ts";
 import { Batch } from "./batch.ts";
 import type { MaterialName } from "./materials.ts";
@@ -282,6 +282,19 @@ export function furnishFlat(b: Batch) {
   rugs(b);
   rail(b);
   for (const l of LIGHTS) lamp(b, l);
+  for (const l of FOOT_LIGHTS) {
+    const [dx, dy] = l.faces;
+    const slot = (out: number, z: number, h: number) => ({
+      x: l.x + (dx ? dx * 0.06 - (dx < 0 ? out : 0) : -0.07),
+      y: l.y + (dy ? dy * 0.06 - (dy < 0 ? out : 0) : -0.07),
+      z,
+      w: dx ? out : 0.14,
+      d: dy ? out : 0.14,
+      h,
+    });
+    b.box("brass", slot(0.035, l.z, 0.05));
+    b.box("glow", slot(0.03, l.z - 0.012, 0.012));
+  }
   for (const f of FANS) {
     b.add(
       "brass",
@@ -296,6 +309,7 @@ export function furnishFlat(b: Batch) {
 }
 
 function lamp(b: Batch, l: Light) {
+  const shade = PASSAGES.has(l.room) ? "passageGlow" : "glow";
   const [x, y] = lampAt(l);
   if (l.faces) {
     const [dx, dy] = l.faces;
@@ -316,11 +330,11 @@ function lamp(b: Batch, l: Light) {
       d: dy ? back + 0.02 : 0.02,
       h: 0.02,
     });
-    b.add("glow", new THREE.CylinderGeometry(0.06, 0.045, 0.17, 12).translate(x, l.z + 0.01, y));
+    b.add(shade, new THREE.CylinderGeometry(0.06, 0.045, 0.17, 12).translate(x, l.z + 0.01, y));
     return;
   }
   b.add("brass", new THREE.CylinderGeometry(0.17, 0.17, 0.04, 24).translate(x, CEILING - 0.02, y));
-  b.add("glow", new THREE.CylinderGeometry(0.15, 0.12, 0.07, 24).translate(x, CEILING - 0.075, y));
+  b.add(shade, new THREE.CylinderGeometry(0.15, 0.12, 0.07, 24).translate(x, CEILING - 0.075, y));
 }
 
 /** The middle of a lamp's shade, which stands off its wall. */

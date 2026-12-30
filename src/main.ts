@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { bestView } from "./audit.ts";
+import type { Blinds } from "./blinds.ts";
 import { WalkInput, stride } from "./controls.ts";
 import { HeatPanel } from "./heat-panel.ts";
 import { fillIcons, icon, roomIcon, type IconName } from "./icons.ts";
@@ -26,6 +27,8 @@ type Mode = "walk" | "wheelchair" | "overview";
 const SPEED = { walk: 1.9, wheelchair: 1.4 };
 const EYE = { walk: 1.62, wheelchair: 1.2 };
 const TURN_RATE = 1.9;
+/** Hours when passages go down to their foot lights. */
+const ASLEEP = [22, 5] as const;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("view");
@@ -219,7 +222,7 @@ async function start() {
     $("clock").textContent = text;
     time.setAttribute("aria-valuetext", text);
     const season = radio("season") as Season;
-    house.setSun(sunAt(DAY_OF_YEAR[season], hour));
+    house.setSun(sunAt(DAY_OF_YEAR[season], hour), hour >= ASLEEP[0] || hour < ASLEEP[1]);
     heat.setHour(hour);
     heat.setHouse({ season });
     redraw();
@@ -233,6 +236,13 @@ async function start() {
       house.setRoad(road);
       heat.setHouse({ road });
       if (me.z < FLATS[0] - 0.2) stand("ground", 6.9, 13.6);
+      redraw();
+    });
+  for (const i of document.querySelectorAll<HTMLInputElement>("input[name=blinds]"))
+    i.addEventListener("change", () => {
+      const blinds = i.value as Blinds;
+      house.setBlinds(blinds);
+      heat.setHouse({ blinds });
       redraw();
     });
   $("neighbours").addEventListener("change", (e) => {

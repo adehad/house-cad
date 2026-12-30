@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { BLADES, FANS, LIGHTS } from "../../src/fittings.ts";
+import { BLINDS, BLIND_SLATS, PRIVATE_TO, sidesOf } from "../../src/blinds.ts";
+import { BLADES, FANS, FOOT_LIGHTS, LIGHTS, PASSAGES } from "../../src/fittings.ts";
 import { FURNITURE } from "../../src/furniture.ts";
-import { ROOMS } from "../../src/plan.ts";
+import { OPENINGS, ROOMS, sightlinePasses } from "../../src/plan.ts";
 import { WALLS } from "../../src/walls.ts";
 
 const roomsOf = (...kinds: string[]) => ROOMS.filter((r) => kinds.includes(r.kind)).map((r) => r.id);
@@ -50,4 +51,34 @@ test("wall lights sit on solid wall that nothing covers", () => {
     const room = ROOMS.find((r) => r.id === l.room)!;
     expect(room.rects.some((r) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.d)).toBe(true);
   }
+});
+
+test("private blinds hide people and leave the top of the window clear", () => {
+  const bedrooms = ROOMS.filter((r) => r.kind === "bed").map((r) => r.id);
+  for (const o of OPENINGS.filter((o) => o.kind === "inner-window")) {
+    const { low, high } = sidesOf(o);
+    const needs = [low, high].some((id) => bedrooms.includes(id!) || id === "womens");
+    expect(BLINDS.includes(o)).toBe(needs);
+  }
+  // Standing eyes are lower than the clear strip, so every view through it climbs.
+  expect(PRIVATE_TO).toBeGreaterThan(1.75);
+  for (const o of BLINDS) expect(o.head - PRIVATE_TO).toBeGreaterThan(0.3);
+  const { spacing, leg } = BLIND_SLATS;
+  let open = 0;
+  for (let degrees = -89; degrees < 90; degrees++)
+    for (let i = 0; i < 100; i++)
+      if (sightlinePasses((i / 100) * spacing, Math.tan((degrees * Math.PI) / 180), spacing, leg)) open++;
+  expect(open).toBe(0);
+});
+
+test("foot lights lead along every passage and stay out of doorways", () => {
+  for (const id of PASSAGES) expect(FOOT_LIGHTS.some((l) => l.room === id)).toBe(true);
+  for (const l of FOOT_LIGHTS) {
+    const [at, along, axis] = l.faces[0] ? [l.x, l.y, "x"] : [l.y, l.x, "y"];
+    for (const o of OPENINGS.filter((o) => o.axis === axis && o.at === at && o.sill < 0.4))
+      expect(along < o.a - 0.1 || along > o.b + 0.1).toBe(true);
+  }
+  const hall = FOOT_LIGHTS.filter((l) => l.room === "hall").map((l) => l.y);
+  const marks = [0, ...hall.sort((a, b) => a - b), 14.2];
+  for (let i = 1; i < marks.length; i++) expect(marks[i]! - marks[i - 1]!).toBeLessThan(3.5);
 });

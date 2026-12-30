@@ -11,12 +11,15 @@ import {
 import * as THREE from "three/webgpu";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
 import { ssao } from "three/addons/tsl/display/SSAONode.js";
-import { DEPTH, FLATS, OPPOSITE, ROOF, WIDTH, plotPitch, type Side } from "../plan.ts";
+import { DEPTH, FLATS, OPPOSITE, ROOF, WIDTH, plotPitch, roomAt, type Side } from "../plan.ts";
 import { TURNING_RADIUS, turningCircles } from "../audit.ts";
 import { LEVELS, type LevelId } from "../nav.ts";
 import type { Sun } from "../sun.ts";
+import type { Blinds } from "../blinds.ts";
 import { Batch } from "./batch.ts";
-import { LIGHTS } from "../fittings.ts";
+import { LIGHTS, PASSAGES } from "../fittings.ts";
+import { BlindView } from "./blinds.ts";
+import { FootLightView } from "./foot-lights.ts";
 import { FanView } from "./fans.ts";
 import { furnishFlat, lampAt } from "./furnish.ts";
 import { HeatView } from "./heat.ts";
@@ -47,6 +50,8 @@ export class HouseScene {
   readonly heat = new HeatView();
   private readonly materials = createMaterials();
   readonly fans = new FanView(this.materials);
+  private readonly blinds = new BlindView(this.materials);
+  private readonly footLights = new FootLightView();
   private readonly levels: Record<LevelId, THREE.Group>;
   private readonly circles = new THREE.Group();
   private readonly sky = new SkyMesh();
@@ -60,6 +65,7 @@ export class HouseScene {
   private neighbours = new THREE.Group();
   private neighboursShown = true;
   private night = 0;
+  private late = false;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly pipeline: THREE.RenderPipeline;
   private readonly view: ReturnType<typeof pass>;
@@ -86,8 +92,8 @@ export class HouseScene {
       flat2: this.flat(FLATS[1]),
       roof: this.group(buildRoof, ROOF),
     };
-    this.levels.flat1.add(this.heat.flats[0], this.fans.flats[0]);
-    this.levels.flat2.add(this.heat.flats[1], this.fans.flats[1]);
+    for (const [i, level] of [this.levels.flat1, this.levels.flat2].entries())
+      for (const extra of [this.heat, this.fans, this.blinds, this.footLights]) level.add(extra.flats[i]!);
     this.scene.add(...Object.values(this.levels), this.fill, this.sunLight, this.sunLight.target);
     this.addCircles();
 
@@ -219,7 +225,14 @@ export class HouseScene {
     this.sunLight.shadow.needsUpdate = true;
   }
 
-  setSun(sun: Sun) {
+  setBlinds(state: Blinds) {
+    this.blinds.set(state);
+    this.sunLight.shadow.needsUpdate = true;
+  }
+
+  /** late is when the household sleeps and passages keep only their foot lights. */
+  setSun(sun: Sun, late: boolean) {
+    this.late = late;
     const elevation = THREE.MathUtils.degToRad(sun.elevation);
     const azimuth = THREE.MathUtils.degToRad(sun.azimuth);
     const direction = new THREE.Vector3(
@@ -257,13 +270,18 @@ export class HouseScene {
       m.envMapIntensity = (OUTDOOR.has(name as MaterialName) ? 0.34 : 0.2) * (0.25 + 0.75 * day);
     }
     this.materials.glow.emissiveIntensity = 0.6 + 2.6 * this.night;
+    this.materials.passageGlow.emissiveIntensity = late ? 0 : 0.6 + 2.6 * this.night;
+    this.footLights.dim(this.night * (late ? 0.9 : 0.55));
     this.sunLight.shadow.needsUpdate = true;
   }
 
   /** Lights the lamps nearest to the viewer and opens the exposure indoors. */
   follow(x: number, y: number, z: number, indoors: boolean) {
+    // Lamps have no shadows, so at night only the lamps in the viewer's own room may shine.
+    const here = roomAt(x, y)?.id;
+    const lit = this.late ? LIGHTS.filter((l) => l.room === here && !PASSAGES.has(l.room)) : LIGHTS;
     const near = FLATS.flatMap((base) =>
-      LIGHTS.map((l) => {
+      lit.map((l) => {
         const [lx, ly] = lampAt(l);
         return new THREE.Vector3(lx, base + l.z - 0.12, ly);
       }),
@@ -271,8 +289,8 @@ export class HouseScene {
       .map((p) => ({ p, d: Math.hypot(p.x - x, p.z - y, (p.y - z) * 3) }))
       .sort((a, b) => a.d - b.d);
     this.lamps.forEach((light, i) => {
-      light.position.copy(near[i]!.p);
-      light.intensity = 2.2 + 7 * this.night;
+      light.intensity = near[i] ? 2.2 + 7 * this.night : 0;
+      if (near[i]) light.position.copy(near[i].p);
     });
     this.renderer.toneMappingExposure = indoors ? 1.1 : 0.8 + 0.6 * this.night;
     this.fill.intensity = indoors ? 0.25 + 0.15 * this.night : 0.45 - 0.25 * this.night;

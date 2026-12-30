@@ -100,7 +100,10 @@ export class HeatPanel {
 
   setHouse(
     change: Partial<
-      Pick<Case, "season" | "road" | "neighbours" | "station" | "windows" | "cooling" | "coolTo" | "fans">
+      Pick<
+        Case,
+        "season" | "road" | "neighbours" | "station" | "windows" | "cooling" | "coolTo" | "fans" | "blinds"
+      >
     >,
   ) {
     const next = { ...this.case, ...change };

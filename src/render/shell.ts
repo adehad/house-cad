@@ -1,3 +1,4 @@
+import { PRIVATE_TO, blindFaces } from "../blinds.ts";
 import * as THREE from "three";
 import {
   CEILING,
@@ -27,7 +28,6 @@ import { FURNITURE } from "../furniture.ts";
 import { Batch, type Corner } from "./batch.ts";
 import type { MaterialName } from "./materials.ts";
 
-const SLAT_TOP = 1.8;
 const SKIN = 0.025;
 
 /** Maps wall coordinates to the plan: along the wall, across it, and up. */
@@ -80,7 +80,7 @@ function windowUnit(b: Batch, w: Wall, o: Opening) {
     b.box("timber", p.box(a, l, middle - 0.05, 0.1, z, h));
 
   const slatDepth = outerFace - out * 0.24;
-  const top = Math.min(SLAT_TOP, o.head);
+  const top = Math.min(PRIVATE_TO, o.head);
   for (let z = o.sill + 0.02; z < top - 0.05; z += PERGOLA.spacing) {
     const leg = PERGOLA.leg;
     const d = [slatDepth, slatDepth + out * leg, slatDepth + out * 2 * leg] as const;
@@ -88,11 +88,11 @@ function windowUnit(b: Batch, w: Wall, o: Opening) {
     b.quad("slat", at(d[0], leg, o.a), at(d[0], leg, o.b), at(d[1], 0, o.b), at(d[1], 0, o.a));
     b.quad("slat", at(d[1], 0, o.a), at(d[1], 0, o.b), at(d[2], leg, o.b), at(d[2], leg, o.a));
   }
-  if (o.head > SLAT_TOP)
+  if (o.head > PRIVATE_TO)
     b.quad(
       "lattice",
-      p.corner(o.a, slatDepth, SLAT_TOP),
-      p.corner(o.b, slatDepth, SLAT_TOP),
+      p.corner(o.a, slatDepth, PRIVATE_TO),
+      p.corner(o.b, slatDepth, PRIVATE_TO),
       p.corner(o.b, slatDepth, o.head),
       p.corner(o.a, slatDepth, o.head),
     );
@@ -147,13 +147,15 @@ function innerUnit(b: Batch, w: Wall, o: Opening) {
 
   if (o.kind === "inner-window") {
     b.box("timber", p.box(o.a, length, from, t, o.sill - 0.04, 0.06));
-    b.box("timber", p.box((o.a + o.b) / 2 - 0.02, 0.04, w.at - 0.02, 0.04, o.sill, o.head - o.sill));
+    // A blind fills the middle of the wall, so its lattice moves to the public side.
+    const screen = w.at - blindFaces(o) * 0.07;
+    b.box("timber", p.box((o.a + o.b) / 2 - 0.02, 0.04, screen - 0.02, 0.04, o.sill, o.head - o.sill));
     b.quad(
       "lattice",
-      p.corner(o.a, w.at, o.sill),
-      p.corner(o.b, w.at, o.sill),
-      p.corner(o.b, w.at, o.sill + 0.7),
-      p.corner(o.a, w.at, o.sill + 0.7),
+      p.corner(o.a, screen, o.sill),
+      p.corner(o.b, screen, o.sill),
+      p.corner(o.b, screen, o.sill + 0.7),
+      p.corner(o.a, screen, o.sill + 0.7),
     );
     return;
   }

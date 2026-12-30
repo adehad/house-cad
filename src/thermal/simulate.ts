@@ -1,3 +1,4 @@
+import { PRIVATE_TO, blindFaces, type Blinds } from "../blinds.ts";
 import type { Side } from "../plan.ts";
 import { CEILING, ROOF, STOREY } from "../plan.ts";
 import { sunAt } from "../sun.ts";
@@ -35,6 +36,7 @@ export type Case = {
   station: string;
   season: Season;
   windows: Windows;
+  blinds: Blinds;
   cooling: boolean;
   /** Air temperature the AC units hold. */
   coolTo: number;
@@ -73,6 +75,10 @@ const CLEAR: Record<Gap["kind"], number> = {
   fold: 0.85,
   floor: 0.5,
 };
+/** Share left for air through a blind's bent slats, and past a closed blind. */
+const BLIND_AIR = { slats: 0.6, closed: 0.05 };
+/** Share of the sun already through a window's lattice that also gets past a closed blind. */
+const BLIND_SUN = 0.3;
 const CRACK = 0.01;
 const DOOR_GAP = 0.02;
 const EXTRACT = 0.018;
@@ -145,6 +151,17 @@ function isOpen(c: Case, gap: Gap, hour: number): boolean {
   return c.windows === "night" && (hour >= NIGHT_AIR[0] || hour < NIGHT_AIR[1]);
 }
 
+/** Share of an opening that its blind leaves for air. */
+export function pastBlind(state: Blinds, gap: Gap): number {
+  const o = gap.opening;
+  if (!o || state === "raised") return 1;
+  const inner = blindFaces(o) !== 0;
+  if (state === "closed") return inner || o.kind === "window" ? BLIND_AIR.closed : 1;
+  if (!inner) return 1;
+  const covered = (PRIVATE_TO - o.sill) / (o.head - o.sill);
+  return covered * BLIND_AIR.slats + (1 - covered);
+}
+
 /** Tall holes become two links, one above the other, so warm air can leave above cool air coming in. */
 const PARTS = GAPS.flatMap((gap, i) => {
   if (gap.kind === "floor") return [{ gap: i, share: 1, z: (gap.bottom + gap.top) / 2, upper: false }];
@@ -199,7 +216,9 @@ export function* simulateDays(c: Case): Generator<void, Result> {
     const links: AirLink[] = PARTS.map((p) => {
       const gap = GAPS[p.gap]!;
       const shut = gap.kind === "door" ? DOOR_GAP : CRACK;
-      const area = isOpen(c, gap, hour) ? gap.area * p.share * CLEAR[gap.kind] : shut / 2;
+      const area = isOpen(c, gap, hour)
+        ? gap.area * p.share * CLEAR[gap.kind] * pastBlind(c.blinds, gap)
+        : shut / 2;
       return { a: gap.a, b: gap.b, area, z: p.z, wind: wind(gap) };
     });
     const extracts: Extract[] = ZONES.flatMap((z, i) => {
@@ -221,7 +240,8 @@ export function* simulateDays(c: Case): Generator<void, Result> {
     const glass = new Float64Array(n);
     for (const gap of GAPS) {
       if (gap.b !== OUTSIDE || gap.kind === "floor") continue;
-      const through = SUN_THROUGH[isOpen(c, gap, hour) ? "open" : "shut"];
+      const blind = c.blinds === "closed" && gap.kind === "window" ? BLIND_SUN : 1;
+      const through = SUN_THROUGH[isOpen(c, gap, hour) ? "open" : "shut"] * blind;
       sun[gap.a]! += gap.area * through * light(gap.face, gap.bottom).sun;
       if (!isOpen(c, gap, hour)) glass[gap.a]! += gap.area * GLASS_LOSS;
     }
@@ -433,6 +453,7 @@ export const DEFAULT_CASE: Case = {
   station: "seiyun",
   season: "spring",
   windows: "open",
+  blinds: "private",
   cooling: false,
   coolTo: 26,
   fans: true,
