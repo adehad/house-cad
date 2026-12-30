@@ -60,7 +60,7 @@ export function onWall(w: Wall) {
   };
 }
 
-function pointedArch(width: number, spring: number, rise: number): THREE.Path {
+export function pointedArch(width: number, spring: number, rise: number): THREE.Path {
   const path = new THREE.Path();
   const h = width / 2;
   path.moveTo(-h, 0);
@@ -73,7 +73,7 @@ function pointedArch(width: number, spring: number, rise: number): THREE.Path {
 }
 
 /** Stands a flat drawing on a wall line, centred at `along`. */
-function stand(g: THREE.BufferGeometry, axis: "x" | "y", at: number, along: number, z: number) {
+export function stand(g: THREE.BufferGeometry, axis: "x" | "y", at: number, along: number, z: number) {
   if (axis === "x") g.rotateY(-Math.PI / 2);
   return axis === "x" ? g.translate(at, z, along) : g.translate(along, z, at);
 }
@@ -358,7 +358,7 @@ export function buildFlat(b: Batch, flat: 0 | 1) {
     coreFittings(b, core, STOREY);
     flight(b, core, 0, STOREY);
   }
-  ducts(b);
+  b.box("plaster", { ...HOOD_DUCT, z: -SLAB, h: STOREY });
   coreArches(b);
 }
 
@@ -449,12 +449,6 @@ function coreArches(b: Batch) {
         b.add("glow", stand(panel.clone(), axis, line + out * (OUTER_WALL + 0.004), along, 0.38));
         b.add("lattice", stand(panel, axis, line + out * (OUTER_WALL + 0.05), along, 0.38));
       }
-}
-
-function ducts(b: Batch) {
-  b.box("plaster", { ...HOOD_DUCT, z: -SLAB, h: STOREY });
-  b.box("metal", { x: WIDTH - 0.5, y: hob.y, z: 1.65, w: 0.5, d: hob.d, h: 0.12 });
-  b.box("metal", { x: WIDTH - 0.32, y: hob.y + 0.22, z: 1.77, w: 0.32, d: hob.d - 0.44, h: 1.1 });
 }
 
 /** Height to which walls that get wet are tiled. */

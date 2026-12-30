@@ -117,7 +117,7 @@ export const OPENINGS: Opening[] = [
   window("womens-window", "x", WIDTH, 11.6, 12.75),
   balconyDoor("main1-window", "y", 0, 7.4, 8.7),
   balconyDoor("mens-window", "y", DEPTH, 6.95, 8.2),
-  kitchenWindow("kitchen-window-d", "y", DEPTH, 10.5, 11.9),
+  kitchenWindow("kitchen-window-d", "y", DEPTH, 11.8, 13.2),
   kitchenWindow("kitchen-window-c", "x", WIDTH, 15.9, 17.1),
   window("hall-window", "y", 0, 3.55, 4.55),
   vent("wc2-vent", "x", 0, 0.8, 1.4),
