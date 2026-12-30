@@ -11,12 +11,13 @@ bun install
 bun run dev
 ```
 
-| Command                | Does                                                               |
-| ---------------------- | ------------------------------------------------------------------ |
-| `bun run build`        | Writes the static site to `dist/`, including the offline cache     |
-| `bun run preview`      | Serves `dist/`                                                     |
-| `bun run test`         | Checks the plan, and the heat and air model against textbook cases |
-| `bun run test:browser` | Checks the built site in Chrome, including offline                 |
+| Command                | Does                                                                  |
+| ---------------------- | --------------------------------------------------------------------- |
+| `bun run build`        | Writes the static site to `dist/`, including the offline cache        |
+| `bun run bake`         | Makes the light the site opens with. Needs Chrome and a graphics chip |
+| `bun run preview`      | Serves `dist/`                                                        |
+| `bun run test`         | Checks the plan, and the heat and air model against textbook cases    |
+| `bun run test:browser` | Checks the built site in Chrome, including offline                    |
 
 ## Change the house
 
@@ -30,6 +31,8 @@ Some parts depend on which side faces the road, so they are worked out rather th
 | Ledges with leaning slats                    | On every other side, with slats in front of the neighbours | `src/outside.ts`     |
 | Side passages, one for men and one for women | From each entrance to the road                             | `src/outside.ts`     |
 | Solar panels, slats and the wind catcher     | Over the whole roof, sloping in to two gutters             | `src/render/roof.ts` |
+
+After any change to the house or how it is drawn, run `bun run bake` and commit `src/opening.light`. The site opens with this finished light, so phones don't have to work it out. A unit test fails if you forget. Any other hour, season, road side or blinds are worked out in the browser.
 
 Trees, plants, vehicles and bathroom fittings are models in `src/models/`. All are CC0, and `src/models/SOURCES.md` records where each came from.
 

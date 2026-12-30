@@ -119,6 +119,14 @@ export class ProbeBaker extends LightProbeGridVoxelBaker {
     return this as unknown as Inside;
   }
 
+  /** The light at every probe as half floats, one column for each four coefficients. */
+  async pixels(renderer: THREE.WebGPURenderer) {
+    const { _shA: from } = this.inside;
+    const { width, height } = from;
+    const data = (await renderer.readRenderTargetPixelsAsync(from, 0, 0, width, height)) as Uint16Array;
+    return { data, width };
+  }
+
   /** Starts from the light already in the grid, so a small change does not flicker through darkness. */
   carryOn() {
     this.inside._pass = 1;

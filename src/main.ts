@@ -18,6 +18,7 @@ import {
   type World,
 } from "./nav.ts";
 import { DEPTH, FLATS, ROOF, ROOMS, WIDTH, contains, groundLevel, roomAt } from "./plan.ts";
+import openingLight from "./opening.light" with { type: "file" };
 import { HouseScene, type RoadSide } from "./render/scene.ts";
 import { sunAt } from "./sun.ts";
 import { DAY_OF_YEAR, type Season } from "./thermal/weather.ts";
@@ -39,9 +40,22 @@ const touch = matchMedia("(pointer: coarse)").matches;
 /** Milliseconds a frame may take on average before the picture gets simpler. A 60 Hz screen draws one in 17. */
 const SLOW_FRAME = 20;
 
+/** Defined only by the script that makes the opening light. */
+declare const BAKING: true | undefined;
+const BAKE = typeof BAKING !== "undefined";
+
+/** Without it the page still works out the light by itself. */
+async function fetchOpeningLight() {
+  const reply = await fetch(new URL(openingLight, document.baseURI)).catch(() => undefined);
+  return reply?.ok ? new Uint8Array(await reply.arrayBuffer()) : undefined;
+}
+
 async function start() {
   const camera = new THREE.PerspectiveCamera(68, 1, 0.06, 5000);
-  const house = await HouseScene.create(canvas, camera, touch);
+  const [house, light] = await Promise.all([
+    HouseScene.create(canvas, camera, touch),
+    BAKE ? undefined : fetchOpeningLight(),
+  ]);
   const orbit = new OrbitControls(camera, canvas);
   orbit.enabled = false;
   orbit.maxPolarAngle = 1.52;
@@ -329,6 +343,18 @@ async function start() {
   house.setRoad(road);
   setSun();
   resize();
+  // A browser may put back the hour and season of the last visit, which the file has no light for.
+  const asShipped =
+    time.value === time.defaultValue &&
+    [...document.querySelectorAll<HTMLInputElement>("input[name=season]")].every(
+      (i) => i.checked === i.defaultChecked,
+    );
+  if (light && asShipped)
+    await house.useLight(light).catch((error: unknown) => {
+      console.error(error);
+      house.relight();
+    });
+  if (BAKE) Object.assign(globalThis, { readLight: () => house.readLight() });
   await house.prepare();
   canvas.addEventListener("pointerdown", () => ($("hint").hidden = true));
 }

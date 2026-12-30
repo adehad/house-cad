@@ -1,5 +1,6 @@
 import * as THREE from "three/webgpu";
 import { LightProbeGrid } from "three/addons/lighting/LightProbeGrid.js";
+import { ATLAS_PADDING } from "three/addons/tsl/lighting/LightProbeGridNode.js";
 import { PRIVATE_TO, blindFaces, type Blinds, type GardenBlind } from "../blinds.ts";
 import { facesNeighbour } from "../outside.ts";
 import {
@@ -18,6 +19,7 @@ import {
   type Side,
 } from "../plan.ts";
 import type { Box } from "../walls.ts";
+import { TEXELS, unpackLight } from "./light-file.ts";
 import { ProbeBaker } from "./probe-baker.ts";
 import { slatLight } from "./slat-light.ts";
 import type { MaterialName, Materials } from "./materials.ts";
@@ -42,7 +44,7 @@ const FIRST_LAYERS = 4;
 const LONG_FRAME = 120;
 /** Light plaster passes light on many times before it fades. */
 const BOUNCES = 5;
-/** Passes that make a picture worth showing while the rest are baked. */
+/** Passes that make a picture worth showing while the rest are baked. With fewer, rooms glare as eyes adapt to too little light. */
 const ROUGH_PASSES = 2;
 /** Passes that carry a finished bake over to a new hour. */
 const UPDATE_PASSES = 3;
@@ -124,9 +126,12 @@ function screens(shading: Shading, lattice: number, paint: Record<string, THREE.
  * It reads the same shapes that are drawn, so it follows any change to the plan.
  */
 export class LightBake {
+  /** The light that is drawn with. New light is worked out in a grid of its own. */
   readonly grid = probes();
   private readonly bounces: number;
-  private readonly baker: ProbeBaker;
+  /** Takes tens of megabytes and many shaders, so it is made only once there is light to work out. */
+  private made: ProbeBaker | undefined;
+  private carried = false;
   /** Strength of the sun in the last bake, or 0 before the first. */
   private bakedSun = 0;
   /** Whether a first bake is done, so there is light to draw with. */
@@ -135,37 +140,80 @@ export class LightBake {
   private readonly sun = new THREE.DirectionalLight();
   private readonly solid: Record<string, THREE.MeshStandardMaterial> = {};
   private readonly paint: Record<string, THREE.Color> = {};
-  private readonly lattice: number;
+  private lattice = 0;
   private first = true;
   private layers = FIRST_LAYERS;
   private stepped = Infinity;
   private stale = { shapes: true, sun: true, lamps: true };
+  /** Whether the light in the grid came from a file, so nothing here knows the house yet. */
+  private loaded = false;
   private lamps: Lamp[] = [];
 
   constructor(
     private readonly renderer: THREE.WebGPURenderer,
-    materials: Materials,
+    private readonly materials: Materials,
     sky: THREE.CubeTexture,
-    software: boolean,
+    private readonly software: boolean,
   ) {
     this.bounces = software ? SOFTWARE_BOUNCES : BOUNCES;
-    const rays = software ? SOFTWARE_RAYS : RAYS;
-    this.baker = new ProbeBaker(this.grid, { voxelSize: VOXEL, rays });
+    this.sun.castShadow = true;
+    this.stage.background = sky;
+    this.stage.add(this.sun, this.sun.target);
+    this.grid.updateBoundingBox();
+    (this.grid as unknown as { _ensureTextures(): void })._ensureTextures();
+  }
+
+  private get baker() {
+    if (this.made) return this.made;
+    const { materials } = this;
     for (const [name, m] of Object.entries(materials) as [MaterialName, THREE.MeshStandardMaterial][]) {
       const { colour } = average(m.map);
       this.paint[name] = colour.multiply(m.color);
       this.solid[name] = new THREE.MeshStandardMaterial({ color: this.paint[name], metalness: m.metalness });
     }
     this.lattice = average(materials.lattice.alphaMap, materials.lattice.alphaTest).above;
-    this.sun.castShadow = true;
-    this.stage.background = sky;
-    this.stage.add(this.sun, this.sun.target);
-    this.grid.updateBoundingBox();
+    const rays = this.software ? SOFTWARE_RAYS : RAYS;
+    return (this.made = new ProbeBaker(probes(), { voxelSize: VOXEL, rays }));
   }
 
   get settled() {
     const { shapes, sun, lamps } = this.stale;
-    return !shapes && !sun && !lamps && this.baker.state === "done";
+    return !shapes && !sun && !lamps && (this.loaded ? this.ready : this.baker.state === "done");
+  }
+
+  /** Takes finished light for the house as it now stands. It is worked out here again after any change. */
+  async load(file: Uint8Array) {
+    this.stale = { shapes: false, sun: false, lamps: false };
+    this.loaded = true;
+    const { x, y, z } = this.grid.resolution;
+    const slices = TEXELS * (z + 2 * ATLAS_PADDING);
+    const atlas = await unpackLight(file, { x, y, z }, ATLAS_PADDING, "gl" in this.renderer.backend);
+    // Something may have changed meanwhile.
+    if (!this.loaded) return;
+    const from = new THREE.Data3DTexture(atlas, x, y, slices);
+    from.type = THREE.HalfFloatType;
+    from.needsUpdate = true;
+    this.show(from);
+    from.dispose();
+    this.ready = true;
+  }
+
+  private show(light: THREE.Texture) {
+    const { x, y, z } = this.grid.resolution;
+    const all = new THREE.Box3(
+      new THREE.Vector3(),
+      new THREE.Vector3(x, y, TEXELS * (z + 2 * ATLAS_PADDING)),
+    );
+    this.renderer.copyTextureToTexture(light, this.grid.texture!, all);
+  }
+
+  /** The finished light, as `packLight` reads it. */
+  async read() {
+    const { x: nx, y: ny, z: nz } = this.grid.resolution;
+    const { data, width } = await this.baker.pixels(this.renderer);
+    const read = (k: number, x: number, y: number, z: number) =>
+      THREE.DataUtils.fromHalfFloat(data[((y * nz + z) * width + (k >> 2) * nx + x) * 4 + (k & 3)]!);
+    return { size: { x: nx, y: ny, z: nz }, read };
   }
 
   setSun(light: THREE.DirectionalLight) {
@@ -173,23 +221,34 @@ export class LightBake {
     this.sun.target.position.copy(light.target.position);
     this.sun.color.copy(light.color);
     this.sun.intensity = light.intensity;
-    this.stale.sun = true;
+    this.changed("sun");
   }
 
   setLamps(lamps: Lamp[]) {
     this.lamps = lamps;
-    this.stale.lamps = true;
+    this.changed("lamps");
+  }
+
+  private changed(what: "sun" | "lamps") {
+    if (this.loaded) this.reshape();
+    else this.stale[what] = true;
   }
 
   /** Call after anything solid is shown, hidden or replaced. */
   reshape() {
     this.stale = { shapes: true, sun: true, lamps: true };
+    this.loaded = false;
     this.bakedSun = 0;
   }
 
   /** Does one frame's share of work. Returns whether the picture changed. */
   step(solids: THREE.Object3D[], shading: Shading): boolean {
-    if (this.stale.shapes) this.fill(solids, shading);
+    if (this.loaded) return false;
+    if (this.stale.shapes) {
+      // Slow enough to need a frame of its own.
+      this.fill(solids, shading);
+      return false;
+    }
     // A bake under way runs to its end, so dragging the time slider still shows new light.
     if ((this.stale.sun || this.stale.lamps) && this.baker.state !== "baking") {
       // What is left of the last bake would outshine much weaker light, so then it starts afresh.
@@ -199,6 +258,7 @@ export class LightBake {
       this.baker.bounces = carry ? Math.min(UPDATE_PASSES, this.bounces) : this.bounces;
       this.baker.startBake(this.renderer, this.stage);
       if (carry) this.baker.carryOn();
+      this.carried = carry;
       this.bakedSun = this.sun.intensity;
       this.stale.sun = this.stale.lamps = false;
     }
@@ -209,9 +269,12 @@ export class LightBake {
     this.stepped = now;
     this.baker.layersPerFrame = this.first ? this.layers : 1;
     this.baker.step(this.renderer);
-    this.ready ||= this.passes >= Math.min(ROUGH_PASSES, this.bounces + 1);
     if (this.settled) this.first = false;
-    return this.passes !== before;
+    if (this.passes === before) return false;
+    if (!this.carried && this.passes < Math.min(ROUGH_PASSES, this.bounces + 1)) return false;
+    this.show(this.baker.grid.texture!);
+    this.ready = true;
+    return true;
   }
 
   private get passes() {
@@ -221,6 +284,7 @@ export class LightBake {
 
   private fill(solids: THREE.Object3D[], shading: Shading) {
     this.stale.shapes = false;
+    const { baker } = this;
     const copy = new THREE.Group();
     for (const root of solids) {
       root.updateWorldMatrix(true, true);
@@ -233,7 +297,6 @@ export class LightBake {
         copy.add(mesh);
       });
     }
-    const { baker } = this;
     baker.voxelizeScene(copy);
 
     const grid = new VoxelView(baker.voxels);
@@ -287,31 +350,36 @@ class VoxelView {
 /** Light sent back by each patch of wall, floor and ceiling that the lamps shine on, by its place in the voxels. */
 function lit(voxels: Uint8Array, lamps: Lamp[]) {
   const grid = new VoxelView(voxels);
+  const { low } = grid;
+  const across = 4;
+  const up = across * grid.n[0];
+  const along = up * grid.n[1];
   const sum = new Map<number, number>();
+  // Millions of voxels pass through here in one frame, so this loop makes no objects.
   for (const { at, power, rooms } of lamps)
     for (const room of rooms) {
       const from = grid.cell(room.min.x, room.min.y, room.min.z);
       const to = grid.cell(room.max.x, room.max.y, room.max.z);
-      for (let z = from[2]; z <= to[2]; z++)
-        for (let y = from[1]; y <= to[1]; y++)
-          for (let x = from[0]; x <= to[0]; x++) {
-            if (!grid.solid(x, y, z)) continue;
-            const v = [
-              at.x - grid.low.x - (x + 0.5) * VOXEL,
-              at.y - grid.low.y - (y + 0.5) * VOXEL,
-              at.z - grid.low.z - (z + 0.5) * VOXEL,
-            ] as const;
-            const [ax, ay, az] = v.map((c) => Math.sign(c)) as [number, number, number];
+      for (let z = from[2]; z <= to[2]; z++) {
+        const dz = at.z - low.z - (z + 0.5) * VOXEL;
+        const nextZ = Math.sign(dz) * along;
+        for (let y = from[1]; y <= to[1]; y++) {
+          const dy = at.y - low.y - (y + 0.5) * VOXEL;
+          const nextY = Math.sign(dy) * up;
+          for (let x = from[0], i = grid.index(x, y, z); x <= to[0]; x++, i += across) {
+            if (voxels[i + 3] === 0) continue;
+            const dx = at.x - low.x - (x + 0.5) * VOXEL;
             const facing = Math.max(
-              grid.solid(x + ax, y, z) ? 0 : Math.abs(v[0]),
-              grid.solid(x, y + ay, z) ? 0 : Math.abs(v[1]),
-              grid.solid(x, y, z + az) ? 0 : Math.abs(v[2]),
+              voxels[i + Math.sign(dx) * across + 3] ? 0 : Math.abs(dx),
+              voxels[i + nextY + 3] ? 0 : Math.abs(dy),
+              voxels[i + nextZ + 3] ? 0 : Math.abs(dz),
             );
             if (facing === 0) continue;
-            const far = Math.max(0.15, Math.hypot(...v));
-            const i = grid.index(x, y, z);
-            sum.set(i, (sum.get(i) ?? 0) + (power * facing) / far ** 3 / Math.PI);
+            const far = Math.max(0.15, Math.sqrt(dx * dx + dy * dy + dz * dz));
+            sum.set(i, (sum.get(i) ?? 0) + (power * facing) / (far * far * far) / Math.PI);
           }
+        }
+      }
     }
   const light = new Map<number, THREE.Color>();
   for (const [i, shine] of sum) {

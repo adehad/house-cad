@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun --hot scripts/serve.ts",
+    "bake": "bun scripts/bake.ts",
     "build": "bun scripts/build.ts",
     "preview": "bun scripts/serve.ts dist",
     "typecheck": "tsc --noEmit",
