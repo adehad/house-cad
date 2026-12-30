@@ -1,3 +1,6 @@
+import type { Blinds } from "../blinds.ts";
+import type { Season } from "../thermal/weather.ts";
+
 /** x and y on the plan, then height above the road, m. */
 export type Point = readonly [number, number, number];
 
@@ -7,7 +10,7 @@ export type Key = {
   looksAt: Point;
   /** Time to get here from the place before, s. */
   seconds: number;
-  /** Clear distance around the path, m. */
+  /** Clear distance around the path, m. No streaks are drawn where it is 0. */
   clear: number;
   /** Air temperature, C. */
   air: number;
@@ -17,13 +20,11 @@ export type Moment = { at: Point; yaw: number; pitch: number; clear: number; air
 
 export type Track = {
   seconds: number;
-  /** When the tour reaches each key, s. */
-  times: number[];
   sample(time: number): Moment;
 };
 
 /** Smooth motion through every key. Yaw 0 looks towards side B, as it does for a walker. */
-export function trackThrough(keys: Key[]): Track {
+export function trackThrough(keys: Key[]): Track & { times: number[] } {
   const times: number[] = [];
   const rows: number[][] = [];
   for (const [i, k] of keys.entries()) {
@@ -81,4 +82,47 @@ export type Stop = {
   view: number;
 };
 
-export type Tour = { name: string; track: Track; stops: Stop[] };
+/** How the house stands while part of a tour plays. */
+export type Setting = { season: Season; hour: number; blinds: Blinds };
+
+/** Part of a tour in one place at one hour. The view fades out before the next one. */
+export type Scene = Setting & { from: number };
+
+export type Tour = {
+  name: string;
+  /** What is only illustrative or not verified. */
+  note: string;
+  track: Track;
+  stops: Stop[];
+  scenes: Scene[];
+  /** Colour of the streaks along the way, or "air" to colour them by temperature. Without it there are none. */
+  streaks?: string;
+};
+
+type Part = Setting & { track: Track; stops: Stop[] };
+
+/** Joins parts that each count time from their own start. */
+export function joinParts(parts: Part[]): Pick<Tour, "track" | "stops" | "scenes"> {
+  const starts: number[] = [];
+  let seconds = 0;
+  for (const p of parts) {
+    starts.push(seconds);
+    seconds += p.track.seconds;
+  }
+  return {
+    track: {
+      seconds,
+      sample(time) {
+        const i = Math.max(
+          0,
+          starts.findLastIndex((s) => s <= time),
+        );
+        return parts[i]!.track.sample(time - starts[i]!);
+      },
+    },
+    stops: parts.flatMap((p, i) =>
+      p.stops.map((s) => ({ ...s, from: s.from + starts[i]!, view: s.view + starts[i]! })),
+    ),
+    scenes: parts.map(({ season, hour, blinds }, i) => ({ season, hour, blinds, from: starts[i]! })),
+  };
+}

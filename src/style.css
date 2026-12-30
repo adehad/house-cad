@@ -445,14 +445,24 @@ kbd {
   font-size: 16px;
   font-weight: 600;
 }
-#tours p {
-  margin: 4px 0 12px;
-  color: var(--muted);
+#tours ul {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
 }
 #tours button {
-  flex: 1;
-  justify-content: center;
-  border: 1px solid var(--line);
+  justify-content: start;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  text-align: start;
+}
+#tours small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
 }
 .touring :is(nav, #floors, #hint, #heat, #heat-key) {
   display: none;

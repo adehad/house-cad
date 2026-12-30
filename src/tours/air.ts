@@ -174,7 +174,7 @@ export function airTour(c: Case, result: Result, flat: 0 | 1): Tour {
     );
   }
 
-  const track = trackThrough(keys);
+  const { times, ...track } = trackThrough(keys);
   const flatName = `flat ${flat + 1}`;
   const lastRoom = ZONES[out.room]!.name.toLowerCase();
   const theRoom = /\d$/.test(lastRoom) ? lastRoom : `the ${lastRoom}`;
@@ -190,12 +190,15 @@ export function airTour(c: Case, result: Result, flat: 0 | 1): Tour {
     title,
     reading,
     words,
-    from: track.times[from]!,
-    view: track.times[view]!,
+    from: times[from]!,
+    view: times[view]!,
   });
   return {
     name: `Ride the air, ${flatName}`,
+    note: "Temperatures, wind and flow come from the heat model, which is not verified. The path, its speed and the streaks are only illustrative.",
     track,
+    scenes: [{ from: 0, season: AIR_SEASON, hour: AIR_HOUR, blinds: "raised" }],
+    streaks: "air",
     stops: [
       stop(
         start,

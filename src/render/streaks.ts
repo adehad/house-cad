@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import type { Track } from "../tours/track.ts";
+import type { Tour, Track } from "../tours/track.ts";
 import { heatColour } from "./heat.ts";
 
 const COUNT = 90;
@@ -14,11 +14,12 @@ const NEAR = 2.5;
 
 const fraction = (v: number) => v - Math.floor(v);
 
-/** Streaks of air along a tour, coloured by temperature. */
+/** Streaks along a tour, of one colour or coloured by the temperature of the air. */
 export class StreakView {
   readonly swarm: THREE.InstancedMesh;
   private track: Track | undefined;
   private drift = 0;
+  private byHeat = false;
   private readonly pose = new THREE.Matrix4();
   private readonly tint = new THREE.Color();
 
@@ -32,9 +33,12 @@ export class StreakView {
   }
 
   /** Shows streaks along a tour, or none. */
-  follow(track: Track | undefined) {
-    this.track = track;
-    this.swarm.visible = !!track;
+  follow(tour: Tour | undefined) {
+    const colour = tour?.streaks;
+    this.track = colour ? tour.track : undefined;
+    this.swarm.visible = !!colour;
+    this.byHeat = colour === "air";
+    if (colour && !this.byHeat) this.tint.set(colour);
   }
 
   /** Draws the streaks around the viewer at a time in the tour, moved on by some seconds. */
@@ -56,6 +60,7 @@ export class StreakView {
       const when = time - BEHIND + way * (BEHIND + AHEAD);
       if (when < 0 || when > track.seconds - 0.1) continue;
       const here = track.sample(when);
+      if (!here.clear) continue;
       const next = track.sample(when + 0.1);
       along.set(next.at[0] - here.at[0], next.at[2] - here.at[2], next.at[1] - here.at[1]);
       if (along.lengthSq() < 1e-8) continue;
@@ -74,7 +79,7 @@ export class StreakView {
       size.set(width, LENGTH * fade, width);
       turn.setFromUnitVectors(UP, along);
       swarm.setMatrixAt(shown, this.pose.compose(spot, turn, size));
-      swarm.setColorAt(shown, heatColour(here.air, this.tint));
+      swarm.setColorAt(shown, this.byHeat ? heatColour(here.air, this.tint) : this.tint);
       shown++;
     }
     swarm.count = shown;

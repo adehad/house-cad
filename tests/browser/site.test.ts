@@ -106,7 +106,7 @@ test("a tour steps through still views and puts the house back when left", async
       stop,
     );
   await page.click("#tours-button");
-  await page.getByRole("button", { name: "Into flat 1" }).click();
+  await page.getByRole("button", { name: "Ride the air into flat 1" }).click();
   await reach(1);
   expect(await page.isVisible("#tour-play")).toBe(false);
   for (let stop = 2; stop <= 6; stop++) {

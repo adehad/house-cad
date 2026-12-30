@@ -526,6 +526,16 @@ export class HouseScene {
     return this.bake.settled;
   }
 
+  /** Whether new light is ready to show. */
+  get presentable() {
+    return this.bake.presentable;
+  }
+
+  /** Works light out faster, at the cost of slow frames, while the picture is hidden. */
+  hurry(on: boolean) {
+    this.bake.hurry = on;
+  }
+
   /** Whether the shaders and the first baked light are there to draw with. */
   get lit() {
     return this.prepared && this.bake.ready;

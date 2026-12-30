@@ -22,16 +22,19 @@ import openingLight from "./opening.light" with { type: "file" };
 import { HouseScene, type RoadSide } from "./render/scene.ts";
 import { Stats } from "./stats.ts";
 import { sunAt } from "./sun.ts";
-import { simulateSlowly } from "./thermal/simulate.ts";
 import { DAY_OF_YEAR, type Season } from "./thermal/weather.ts";
 import { TourPanel } from "./tour-panel.ts";
-import { AIR_HOUR, AIR_SEASON, airCase, airTour } from "./tours/air.ts";
+import { TOURS, type TourId } from "./tours/index.ts";
+import type { Setting } from "./tours/track.ts";
 
 type Mode = "walk" | "wheelchair" | "overview";
 
 const SPEED = { walk: 1.9, wheelchair: 1.4 };
 const EYE = { walk: 1.62, wheelchair: 1.2 };
 const TURN_RATE = 1.9;
+/** The longest a tour stays dark for new light, ms, and the most it moves on in a frame, s. */
+const LONGEST_FADE = 6000;
+const LONGEST_STEP = 0.25;
 /** Hours when passages go down to their foot lights. */
 const ASLEEP = [22, 5] as const;
 
@@ -114,11 +117,26 @@ async function start() {
       b.setAttribute("aria-pressed", String(b.dataset["level"] === current));
   }
 
-  async function travel(change: () => void) {
+  /** When a tour last changed the light. */
+  let lightChanged = -Infinity;
+  /** Resolves when new light is ready to show, or after a while on a slow device. */
+  const newLight = () =>
+    new Promise<void>((done) => {
+      const look = () =>
+        house.presentable || performance.now() - lightChanged > LONGEST_FADE
+          ? done()
+          : void setTimeout(look, 50);
+      look();
+    });
+
+  async function travel(change: () => void, fade: () => Promise<void> = async () => {}) {
     $("shade").classList.add("on");
     if (!still.matches) await new Promise((r) => setTimeout(r, 260));
     change();
     redraw();
+    house.hurry(true);
+    await fade();
+    house.hurry(false);
     $("shade").classList.remove("on");
   }
 
@@ -289,60 +307,60 @@ async function start() {
   });
   orbit.addEventListener("change", redraw);
 
-  /** Puts the house in the state a tour shows, and returns what puts it back. */
-  function dressForTour(season: Season, hour: number) {
-    const before = {
-      mode,
-      heat: heat.open,
-      time: time.value,
-      season: radio("season"),
-      blinds: radio("blinds"),
-    };
-    const dress = (to: { season: string; time: string; blinds: string }) => {
-      if (radio("blinds") !== to.blinds) {
-        pick("blinds", to.blinds);
-        setBlinds(to.blinds as Blinds);
-      }
-      pick("season", to.season);
-      time.value = to.time;
-      setSun();
-    };
+  const settingNow = (): Setting => ({
+    season: radio("season") as Season,
+    hour: Number(time.value),
+    blinds: radio("blinds") as Blinds,
+  });
+  function setTheScene({ season, hour, blinds }: Setting) {
+    const now = settingNow();
+    if (now.blinds !== blinds || now.season !== season || now.hour !== hour) lightChanged = performance.now();
+    if (now.blinds !== blinds) {
+      pick("blinds", blinds);
+      setBlinds(blinds);
+    }
+    if (now.season === season && now.hour === hour) return;
+    pick("season", season);
+    time.value = String(hour);
+    setSun();
+  }
+
+  /** Takes the controls away for a tour, and returns what gives them back. */
+  function lendHouse() {
+    const before = { mode, heat: heat.open, setting: settingNow() };
     heat.setOpen(false);
     if (mode === "overview") setMode("walk");
     input.release();
     input.enabled = false;
-    dress({ season, time: String(hour), blinds: "raised" });
     return () => {
-      dress(before);
+      setTheScene(before.setting);
       input.enabled = true;
       if (before.mode === "overview") setMode("overview");
       heat.setOpen(before.heat);
     };
   }
 
-  let undress = () => {};
+  let takeBack = () => {};
   const tour: TourPanel = new TourPanel(
     {
-      cut: travel,
-      ready: (t) => house.streaks.follow(t.track),
+      cut: (change) => travel(change, newLight),
+      ready: (t) => house.streaks.follow(t),
+      stage: setTheScene,
       redraw,
       leave() {
         house.streaks.follow(undefined);
-        undress();
+        takeBack();
         $("tours-button").focus();
       },
     },
     still.matches,
   );
-  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-air]"))
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-tour]"))
     b.addEventListener("click", () => {
       $("tours").hidePopover();
-      undress = dressForTour(AIR_SEASON, AIR_HOUR);
-      void tour.start(async (wanted) => {
-        const c = airCase({ road, neighbours: $<HTMLInputElement>("neighbours").checked });
-        const result = await simulateSlowly(c, wanted);
-        return result && airTour(c, result, Number(b.dataset["air"]) as 0 | 1);
-      }, "Temperatures, wind and flow come from the heat model, which is not verified. The path, its speed and the streaks are only illustrative.");
+      takeBack = lendHouse();
+      const at = { road, neighbours: $<HTMLInputElement>("neighbours").checked };
+      void tour.start((wanted) => TOURS[b.dataset["tour"] as TourId](at, wanted));
     });
 
   let ratio = Math.min(devicePixelRatio, 2);
@@ -367,7 +385,7 @@ async function start() {
     stats?.frame(now, elapsed);
     let eye: Mover = me;
     if (tour.on) {
-      const moving = tour.move(dt);
+      const moving = tour.move(Math.min(LONGEST_STEP, elapsed / 1000));
       const { moment, time: when } = tour.now;
       const [x, y, z] = moment.at;
       camera.rotation.set(moment.pitch, moment.yaw, 0, "YXZ");

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { FANS } from "../../src/fittings.ts";
-import { SLAB_HOLES, ROOF_HOLES, coreWalls, flatObstacles, shaftWalls, subtract } from "../../src/nav.ts";
+import { ROOF_HOLES, SLAB_HOLES, coreWalls, flatObstacles, shaftWalls, subtract } from "../../src/nav.ts";
 import { CORES, DEPTH, FLATS, LANTERN, LANTERN_WALL, ROOF, SLAB, WELLS, WIDTH } from "../../src/plan.ts";
 import { simulate, windAtLantern } from "../../src/thermal/simulate.ts";
 import { AIR_HOUR, airCase, airTour } from "../../src/tours/air.ts";
@@ -22,13 +22,16 @@ const SOLID: Box[] = [
 /** Room for the eye and the nearest thing it can draw. */
 const EYE = 0.1;
 
-const CASES = (["D", "C"] as const).map((road) => airCase({ road, neighbours: true }));
-const TOURS = CASES.flatMap((c) => {
-  const result = simulate(c);
-  return ([0, 1] as const).map((flat) => ({ road: c.road, ...airTour(c, result, flat) }));
-});
+const ROADS = ["D", "C"] as const;
+const CASES = ROADS.map((road) => airCase({ road, neighbours: true }));
+const TOURS = [
+  ...CASES.flatMap((c) => {
+    const result = simulate(c);
+    return ([0, 1] as const).map((flat) => ({ road: c.road, ...airTour(c, result, flat) }));
+  }),
+];
 
-test("the air tour touches nothing solid", () => {
+test("no tour takes the eye into anything solid", () => {
   for (const { name, road, track } of TOURS) {
     const hits = new Set<string>();
     for (let t = 0; t <= track.seconds; t += 0.02) {
@@ -52,12 +55,17 @@ test("the air tour enters where the flaps are drawn open", () => {
   for (const c of CASES) expect(windAtLantern(c, AIR_HOUR).end).toBe("north");
 });
 
-test("the stops of the air tour run in order and end inside it", () => {
-  for (const { track, stops } of TOURS) {
+test("the stops of every tour run in order, inside the scene they start in", () => {
+  for (const { name, track, stops, scenes } of TOURS) {
     const starts = stops.map((s) => s.from);
-    expect(starts).toEqual(starts.toSorted((a, b) => a - b));
-    expect(starts[0]).toBe(0);
-    for (const s of stops) expect(s.view).toBeLessThan(track.seconds);
+    expect(starts, name).toEqual(starts.toSorted((a, b) => a - b));
+    expect(starts[0], name).toBe(0);
+    const sceneAt = (time: number) => scenes.findLastIndex((s) => s.from <= time);
+    for (const [i, s] of stops.entries()) {
+      expect(s.view, `${name}: ${s.title}`).toBeGreaterThanOrEqual(s.from);
+      expect(s.view, `${name}: ${s.title}`).toBeLessThan(starts[i + 1] ?? track.seconds + 1e-6);
+      expect(sceneAt(s.view), `${name}: ${s.title}`).toBe(sceneAt(s.from));
+    }
   }
 });
 

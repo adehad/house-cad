@@ -120,13 +120,20 @@
 
     <div id="rooms" popover aria-label="Rooms"></div>
 
-    <div id="tours" popover aria-label="Tours">
-      <h2>Ride the air</h2>
-      <p>Follow hot wind down the lantern, past the wet clay and through a garden, in about a minute.</p>
-      <div class="segments">
-        <button type="button" data-air="0" data-icon="wind">Into flat 1</button>
-        <button type="button" data-air="1" data-icon="wind">Into flat 2</button>
-      </div>
+    <div id="tours" popover aria-labelledby="tours-title">
+      <h2 id="tours-title">Tours</h2>
+      <ul>
+        <li>
+          <button type="button" data-tour="air-1" data-icon="wind">
+            <span>Ride the air into flat 1<small>Hot wind cooled on its way down</small></span>
+          </button>
+        </li>
+        <li>
+          <button type="button" data-tour="air-2" data-icon="wind">
+            <span>Ride the air into flat 2<small>The other half of the lantern</small></span>
+          </button>
+        </li>
+      </ul>
     </div>
 
     <section id="tour" aria-labelledby="tour-name" hidden>

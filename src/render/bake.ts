@@ -154,6 +154,8 @@ export class LightBake {
   private first = true;
   private layers = FIRST_LAYERS;
   private stepped = Infinity;
+  /** Whether to start new light at once and bake more in each frame, for when nobody can see the picture. */
+  hurry = false;
   private stale = { shapes: true, sun: true, lamps: true };
   /** Whether the light in the grid came from a file, so nothing here knows the house yet. */
   private loaded = false;
@@ -226,6 +228,14 @@ export class LightBake {
     return { size: { x: nx, y: ny, z: nz }, read };
   }
 
+  /** Whether the new light is close enough to its end to show. */
+  get presentable() {
+    const { shapes, sun, lamps } = this.stale;
+    if (shapes || sun || lamps) return false;
+    if (this.loaded) return this.ready;
+    return this.baker.state === "done" || this.passes >= Math.min(ROUGH_PASSES, this.bounces + 1);
+  }
+
   setSun(light: THREE.DirectionalLight) {
     this.sun.position.copy(light.position);
     this.sun.target.position.copy(light.target.position);
@@ -264,18 +274,20 @@ export class LightBake {
       return false;
     }
     // A bake under way runs to its end, so dragging the time slider still shows new light.
-    if (this.stale.lamps && this.baker.state !== "baking") {
+    const free = this.hurry || this.baker.state !== "baking";
+    if (this.stale.lamps && free) {
       this.baker.glow(lit(this.baker.voxels, this.lamps));
       this.stale.lamps = false;
       this.stale.sun = this.relit = true;
       return false;
     }
-    if (this.stale.sun && this.baker.state !== "baking") {
+    if (this.stale.sun && free) {
       // What is left of the last bake would outshine much weaker light, so then it starts afresh.
       const close = Math.abs(Math.log2(this.sun.intensity / this.bakedSun)) < 1;
-      const carry = this.bakedSun > 0 && close && !this.relit;
+      const carry = this.bakedSun > 0 && close && !this.relit && this.baker.state !== "baking";
       this.baker.bounces = carry ? Math.min(UPDATE_PASSES, this.bounces) : this.bounces;
       this.baker.startBake(this.renderer, this.stage);
+      this.stepped = Infinity;
       if (carry) this.baker.carryOn();
       this.carried = carry;
       this.bakedSun = this.sun.intensity;
@@ -287,7 +299,7 @@ export class LightBake {
     const now = performance.now();
     if (now - this.stepped > LONG_FRAME) this.layers = Math.max(1, this.layers / 2);
     this.stepped = now;
-    this.baker.layersPerFrame = this.first ? this.layers : 1;
+    this.baker.layersPerFrame = this.first || this.hurry ? this.layers : 1;
     this.baker.step(this.renderer);
     this.countWork();
     if (this.settled) this.first = false;

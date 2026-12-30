@@ -1,5 +1,5 @@
 import { icon, type IconName } from "./icons.ts";
-import type { Moment, Tour } from "./tours/track.ts";
+import type { Moment, Scene, Tour } from "./tours/track.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -10,11 +10,16 @@ export const stopAt = (tour: Tour, time: number) =>
     tour.stops.findLastIndex((s) => s.from <= time + 1e-6),
   );
 
+/** Which scene a tour is in. */
+const sceneAt = (tour: Tour, time: number) => tour.scenes.findLast((s) => s.from <= time) ?? tour.scenes[0]!;
+
 type Host = {
   /** Hides the change of view while it happens. */
   cut(change: () => void): Promise<void>;
-  /** Shows the first moment of a tour that is ready to play. */
+  /** Gets the page ready for a tour. */
   ready(tour: Tour): void;
+  /** Sets the hour, the season and the blinds. */
+  stage(scene: Scene): void;
   /** Puts the page back as it was. */
   leave(): void;
   redraw(): void;
@@ -30,6 +35,7 @@ export class TourPanel {
   private time = 0;
   private playing = false;
   private shown = -1;
+  private scene: Scene | undefined;
   private open = false;
   private readonly bar = $("tour-progress").firstElementChild as HTMLElement;
 
@@ -69,32 +75,41 @@ export class TourPanel {
   }
 
   /** Opens the panel at once and plays the tour when it has been worked out. */
-  async start(prepare: (wanted: () => boolean) => Promise<Tour | undefined>, note: string) {
+  async start(prepare: (wanted: () => boolean) => Tour | undefined | Promise<Tour | undefined>) {
     const run = ++this.run;
+    this.jumps = 0;
+    this.jumping = false;
     this.open = true;
     this.shown = -1;
     document.body.classList.add("touring");
     $("tour").hidden = false;
     $("tour-name").textContent = "Tour";
-    this.write("", "Working out the air", "", "", "");
-    $("tour-note").textContent = note;
+    this.write("", "Working out the way", "", "", "");
+    $("tour-note").textContent = "";
     this.enable(false);
     this.mark("pause", "Pause");
     this.bar.style.transform = "scaleX(0)";
     $("tour-leave").focus();
     try {
+      // Lets the page show the panel before the work starts.
+      await new Promise((r) => setTimeout(r, 50));
+      if (run !== this.run) return;
       const tour = await prepare(() => run === this.run);
       if (!tour || run !== this.run) return;
       await this.host.cut(() => {
         if (run !== this.run) return;
         this.tour = tour;
+        this.scene = undefined;
         $("tour-name").textContent = tour.name;
-        this.enable(true);
-        this.go(this.still ? tour.stops[0]!.view : 0);
+        $("tour-note").textContent = tour.note;
         this.host.ready(tour);
-        this.play(!this.still);
+        this.go(this.still ? tour.stops[0]!.view : 0);
+        this.enable(true);
+        this.showEnds();
         if (document.activeElement === $("tour-leave")) $(this.still ? "tour-next" : "tour-play").focus();
+        this.jumping = !this.still;
       });
+      if (run === this.run && this.jumping && !this.jumps) this.arrive(true);
     } catch (error) {
       console.error(error);
       this.write("", "This tour could not be worked out", "", "", "Leave to go back to the house.");
@@ -104,7 +119,13 @@ export class TourPanel {
   /** Moves the tour on. Returns whether the picture changed. */
   move(seconds: number): boolean {
     if (!this.tour || !this.playing) return false;
-    this.go(this.time + seconds);
+    const next = this.time + seconds;
+    const scene = sceneAt(this.tour, next);
+    if (scene !== this.scene) {
+      void this.jump(scene.from, true);
+      return false;
+    }
+    this.go(next);
     if (this.time >= this.tour.track.seconds) this.play(false);
     return true;
   }
@@ -150,15 +171,22 @@ export class TourPanel {
     this.jumping = playing;
     await this.host.cut(() => {
       if (jump !== this.jumps || !this.tour) return;
-      this.jumping = false;
       this.go(time);
-      this.play(playing);
     });
+    if (jump === this.jumps) this.arrive(playing);
+  }
+
+  private arrive(playing: boolean) {
+    this.jumping = false;
+    this.play(playing);
   }
 
   private go(time: number) {
     const { track, stops } = this.tour!;
     this.time = Math.min(track.seconds, time);
+    const scene = sceneAt(this.tour!, this.time);
+    if (scene !== this.scene) this.host.stage(scene);
+    this.scene = scene;
     const at = stopAt(this.tour!, this.time);
     this.bar.style.transform = `scaleX(${this.still ? (at + 1) / stops.length : this.time / track.seconds})`;
     this.show(at);
@@ -170,8 +198,12 @@ export class TourPanel {
     const { stops } = this.tour!;
     const s = stops[at]!;
     this.write(`${at + 1} of ${stops.length}`, s.title, s.reading.value, s.reading.of, s.words);
-    $("tour-back").setAttribute("aria-disabled", String(at === 0));
-    $("tour-next").setAttribute("aria-disabled", String(at === stops.length - 1));
+    this.showEnds();
+  }
+
+  private showEnds() {
+    $("tour-back").setAttribute("aria-disabled", String(this.shown === 0));
+    $("tour-next").setAttribute("aria-disabled", String(this.shown === this.tour!.stops.length - 1));
   }
 
   private write(count: string, title: string, value: string, of: string, words: string) {
