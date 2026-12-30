@@ -4,7 +4,7 @@ import { bestView } from "./audit.ts";
 import type { Blinds, GardenBlind } from "./blinds.ts";
 import { WalkInput, stride } from "./controls.ts";
 import { HeatPanel } from "./heat-panel.ts";
-import { fillIcons, icon, roomIcon, type IconName } from "./icons.ts";
+import { fillIcons, icon } from "./icons.ts";
 import {
   LEVELS,
   WALKER,
@@ -17,9 +17,10 @@ import {
   type Mover,
   type World,
 } from "./nav.ts";
-import { DEPTH, FLATS, ROOF, ROOMS, WIDTH, contains, groundLevel, roomAt } from "./plan.ts";
+import { DEPTH, FLATS, ROOF, WIDTH, contains, groundLevel, roomAt } from "./plan.ts";
 import openingLight from "./opening.light" with { type: "file" };
 import { HouseScene, type RoadSide } from "./render/scene.ts";
+import { RoomMap } from "./room-map.ts";
 import { Stats } from "./stats.ts";
 import { sunAt } from "./sun.ts";
 import { DAY_OF_YEAR, type Season } from "./thermal/weather.ts";
@@ -185,41 +186,31 @@ async function start() {
     goTo(level, coreAt("whole", me.x, me.y)?.id ?? roomAt(me.x, me.y)?.id ?? "garden");
   }
 
-  function goTo(level: "flat1" | "flat2", room: string) {
-    const view = bestView(level === "flat1" ? 0 : 1, room);
+  /** Stands in a room of a flat, or in an entrance on any level. */
+  function goTo(level: LevelId, room: string) {
+    const view = bestView(level === "flat2" ? 1 : 0, room);
     stand(level, view.x, view.y);
     input.look = { yaw: Math.atan2(view.x - view.toX, view.y - view.toY), pitch: -0.16 };
   }
 
-  const jump = (label: string, name: IconName, go: () => void) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.append(icon(name), label);
-    b.addEventListener("click", () => {
-      $("rooms").hidePopover();
-      $("hint").hidden = true;
-      if (mode === "overview") setMode("walk");
-      travel(go).then(() => canvas.focus());
-    });
-    return b;
-  };
-  for (const level of ["flat1", "flat2"] as const) {
-    const column = document.createElement("div");
-    const title = document.createElement("h2");
-    title.textContent = LEVELS.find((l) => l.id === level)!.name;
-    column.append(title, ...ROOMS.map((r) => jump(r.name, roomIcon(r.id), () => goTo(level, r.id))));
-    $("rooms").append(column);
-  }
-  $("rooms").append(
-    jump("Ground floor garden", "trees", () => {
-      stand("ground", 7.2, 15.3);
-      input.look = { yaw: 0, pitch: -0.05 };
-    }),
-    jump("Roof", "house", () => {
-      stand("roof", 9.7, 17.5);
-      input.look = { yaw: 0.35, pitch: 0 };
-    }),
-  );
+  const map = new RoomMap((level, spot) => {
+    $("rooms").hidePopover();
+    $("hint").hidden = true;
+    if (mode === "overview") setMode("walk");
+    travel(() => {
+      if (spot === "ground") {
+        stand("ground", 7.2, 15.3);
+        input.look = { yaw: 0, pitch: -0.05 };
+      } else if (spot === "roof") {
+        stand("roof", 9.7, 17.5);
+        input.look = { yaw: 0.35, pitch: 0 };
+      } else goTo(level, spot);
+    }).then(() => canvas.focus());
+  });
+  $("rooms").addEventListener("beforetoggle", (e) => {
+    if (e.newState === "open")
+      map.show(mode === "overview" ? undefined : { ...me, level: levelOf(me.z), yaw: input.look.yaw }, road);
+  });
 
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-mode]"))
     b.addEventListener("click", () => setMode(b.dataset["mode"] as Mode));

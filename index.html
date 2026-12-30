@@ -57,7 +57,7 @@
       >
         Heat
       </button>
-      <button type="button" popovertarget="rooms" data-icon="door">Rooms</button>
+      <button type="button" popovertarget="rooms" data-icon="map">Rooms</button>
       <button type="button" popovertarget="options" data-icon="options">Options</button>
     </nav>
 
@@ -117,7 +117,13 @@
     </section>
     <div id="heat-key" hidden></div>
 
-    <div id="rooms" popover aria-label="Rooms"></div>
+    <div id="rooms" popover aria-label="Rooms">
+      <label class="field"
+        ><span data-icon="layers">Floor</span
+        ><select id="map-floor"></select
+      ></label>
+      <div id="map"></div>
+    </div>
 
     <div id="options" popover aria-label="Options">
       <fieldset>
