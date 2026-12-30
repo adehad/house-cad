@@ -18,7 +18,7 @@ beforeAll(async () => {
       ...(process.env.BROWSER_ARGS?.split(" ") ?? []),
     ],
   });
-});
+}, 30_000);
 afterAll(async () => {
   await browser?.close();
   server?.kill();
