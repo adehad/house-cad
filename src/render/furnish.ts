@@ -4,6 +4,7 @@ import { BLADES, DRAINS, FANS, FOOT_LIGHTS, LIGHTS, PASSAGES, type Light } from 
 import { furnitureOf, type Furniture } from "../furniture.ts";
 import { Batch } from "./batch.ts";
 import type { MaterialName } from "./materials.ts";
+import { pointedArch, stand } from "./shell.ts";
 
 type Local = (
   m: MaterialName,
@@ -119,6 +120,73 @@ const draw: Record<Furniture["kind"], (b: Batch, f: Furniture) => void> = {
       b.add(
         "metal",
         new THREE.CylinderGeometry(0.08, 0.08, 0.015, 20).translate(f.x + f.w * u, f.z + 0.03, f.y + f.d * v),
+      );
+  },
+  /** A plaster hearth over the hob, whose cheeks and tapered hood hold the smoke until it leaves by the duct. */
+  hearth(b, f) {
+    const { put, length, depth } = local(b, f);
+    const cheek = 0.12;
+    const face = 1.07;
+    const middle = f.y + length / 2;
+    for (const u of [0, length - cheek]) put("plaster", u, 0, 0, cheek, depth - 0.06, face);
+    put("wetTile", cheek, 0, 0, length - 2 * cheek, 0.03, face);
+    const front = new THREE.Shape([
+      new THREE.Vector2(-length / 2, 0),
+      new THREE.Vector2(length / 2, 0),
+      new THREE.Vector2(length / 2, face),
+      new THREE.Vector2(-length / 2, face),
+    ]);
+    front.holes.push(pointedArch(length - 2 * cheek, 0.55, 0.3));
+    const arch = new THREE.ExtrudeGeometry(front, { depth: 0.06, bevelEnabled: false });
+    b.add("plaster", stand(arch, "x", f.x + 0.06, middle, f.z));
+    put("plaster", -0.03, 0, face, length + 0.06, depth + 0.04, 0.05);
+    // Narrows on three sides to meet the duct in the wall below the high window.
+    const [low, high] = [f.z + face + 0.05, f.z + f.h];
+    const back = f.x + f.w;
+    const at = (end: -1 | 1, out: number, top: boolean): [number, number, number] => [
+      back - (top ? 0.22 : depth) * out,
+      top ? high : low,
+      middle + (end * (top ? 0.5 : length)) / 2,
+    ];
+    b.quad("plaster", at(-1, 1, false), at(1, 1, false), at(1, 1, true), at(-1, 1, true));
+    b.quad("plaster", at(-1, 0, false), at(-1, 1, false), at(-1, 1, true), at(-1, 0, true));
+    b.quad("plaster", at(1, 1, false), at(1, 0, false), at(1, 0, true), at(1, 1, true));
+    b.quad("plaster", at(-1, 1, true), at(1, 1, true), at(1, 0, true), at(-1, 0, true));
+  },
+  cupboard(b, f) {
+    const { put, length, depth } = local(b, f);
+    put("timber", 0, 0, 0, length, depth - 0.02, f.h);
+    const doors = Math.max(1, Math.round(length / 0.46));
+    const w = length / doors;
+    for (let i = 0; i < doors; i++) {
+      put("cabinet", i * w + 0.008, depth - 0.02, 0.01, w - 0.016, 0.02, f.h - 0.02);
+      put("brass", i % 2 ? i * w + 0.04 : (i + 1) * w - 0.055, depth, 0.06, 0.015, 0.025, 0.12);
+    }
+  },
+  plateRack(b, f) {
+    const { put, length, depth } = local(b, f);
+    const side = 0.02;
+    for (const u of [0, length - side]) put("timber", u, 0, 0, side, depth, f.h);
+    put("timber", 0, 0, f.h - side, length, depth, side);
+    const inner = length - 2 * side;
+    for (const z of [0.02, 0.38])
+      for (const v of [0.06, 0.15, 0.24, depth - 0.02]) put("metal", side, v, z, inner, 0.01, 0.01);
+    const plates = 11;
+    for (let i = 0; i < plates; i++)
+      b.add(
+        "ceramic",
+        new THREE.CylinderGeometry(0.125, 0.08, 0.014, 20)
+          .rotateZ(Math.PI / 2)
+          .translate(f.x + side + ((i + 0.7) * inner) / (plates + 0.4), f.z + 0.155, f.y + f.d - 0.18),
+      );
+    for (let i = 0; i < 7; i++)
+      b.add(
+        "ceramic",
+        new THREE.CylinderGeometry(0.03, 0.042, 0.085, 14).translate(
+          f.x + side + ((i + 0.5) * inner) / 7,
+          f.z + 0.435,
+          f.y + f.d - 0.18,
+        ),
       );
   },
   sink(b, f) {

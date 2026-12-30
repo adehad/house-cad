@@ -9,6 +9,9 @@ export type FurnitureKind =
   | "majlis"
   | "worktop"
   | "hob"
+  | "hearth"
+  | "cupboard"
+  | "plateRack"
   | "sink"
   | "fridge"
   | "toilet"
@@ -88,7 +91,14 @@ export const FURNITURE: Furniture[] = [
   item("worktop", "B", 8.46, 17.56, 3.44, 0.45, 0.88),
   item("worktop", "A", 11.46, 15, 0.44, 2.56, 0.88),
   item("hob", "C", 13.25, 17.7, 0.5, 0.75, 0.02, 0.88),
-  item("sink", "D", 10.85, 20.08, 0.7, 0.42, 0.02, 0.88),
+  item("hearth", "C", 13.2, 17.38, 0.6, 1.39, 2.03, 0.88),
+  item("sink", "D", 10.75, 20.08, 0.9, 0.42, 0.02, 0.88),
+  // Open below, so that wet plates drip into the sink.
+  item("plateRack", "D", 10.75, 20.27, 0.9, 0.33, 0.7, 1.45),
+  item("cupboard", "D", 8.46, 20.27, 1.54, 0.33, 0.7, 1.45),
+  item("cupboard", "D", 10.38, 20.27, 0.37, 0.33, 0.7, 1.45),
+  item("cupboard", "C", 13.47, 18.9, 0.33, 1.5, 0.7, 1.45),
+  item("cupboard", "B", 8.46, 17.56, 2.88, 0.33, 0.7, 1.45),
   item("fridge", "C", 13.12, 14.98, 0.68, 0.7, 1.9),
 ];
 

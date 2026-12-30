@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { BLINDS, sidesOf } from "../../src/blinds.ts";
 import { BLADES, DRAINS, FANS, FOOT_LIGHTS, LIGHTS, PASSAGES, RING_LAMPS } from "../../src/fittings.ts";
 import { FURNITURE, furnitureOf } from "../../src/furniture.ts";
-import { OPENINGS, ROOMS, SHAFT_WALL, WELLS, contains, grow } from "../../src/plan.ts";
+import { CEILING, OPENINGS, ROOMS, SHAFT_WALL, WELLS, contains, grow } from "../../src/plan.ts";
+import { pillars } from "../../src/nav.ts";
 import { WALLS } from "../../src/walls.ts";
 
 const roomsOf = (...kinds: string[]) => ROOMS.filter((r) => kinds.includes(r.kind)).map((r) => r.id);
@@ -84,6 +85,30 @@ test("every wet room and the kitchen has a floor drain that nothing stands on", 
     expect(ROOMS.find((r) => r.id === id)!.rects.some((r) => contains(r, drain.x, drain.y))).toBe(true);
     for (const f of FURNITURE.filter((f) => f.z < 0.3)) expect(contains(f, drain.x, drain.y)).toBe(false);
   }
+});
+
+test("the kitchen's wall cupboards leave its windows and pillars clear", () => {
+  const hung = FURNITURE.filter((f) => ["cupboard", "plateRack", "hearth"].includes(f.kind));
+  for (const f of hung) {
+    const [axis, at, a, b] =
+      f.back === "A" || f.back === "C" ? ["x", f.x, f.y, f.y + f.d] : ["y", f.y, f.x, f.x + f.w];
+    for (const o of OPENINGS.filter((o) => o.axis === axis && Math.abs(o.at - (at as number)) < 0.7)) {
+      const beside = (b as number) <= o.a || (a as number) >= o.b;
+      expect(beside || f.z + f.h <= o.sill || f.z >= o.head, `${f.kind} and ${o.id}`).toBe(true);
+    }
+    for (const p of pillars(CEILING))
+      expect(f.x < p.x + p.w && f.x + f.w > p.x && f.y < p.y + p.d && f.y + f.d > p.y).toBe(false);
+  }
+});
+
+test("the plate rack drips into the sink and the hearth reaches past the hob", () => {
+  const [rack, sink, hearth, hob] = ["plateRack", "sink", "hearth", "hob"].map((kind) =>
+    FURNITURE.find((f) => f.kind === kind)!,
+  );
+  expect(rack!.x).toBeGreaterThanOrEqual(sink!.x);
+  expect(rack!.x + rack!.w).toBeLessThanOrEqual(sink!.x + sink!.w);
+  expect(hob!.y - hearth!.y).toBeGreaterThan(0.25);
+  expect(hearth!.y + hearth!.d - hob!.y - hob!.d).toBeGreaterThan(0.25);
 });
 
 test("each side has a hand basin outside the kitchen", () => {
