@@ -22,6 +22,8 @@ bun run dev
 
 `src/plan.ts` holds the rooms, openings, levels and pillars. Walls, collisions, access checks and the 3D view all follow from it. Furniture is in `src/furniture.ts`, and ceiling fans and lights are in `src/fittings.ts`. Foot lights and blinds place themselves from the walls and windows, by the rules in `src/fittings.ts` and `src/blinds.ts`.
 
+Trees, plants, vehicles and bathroom fittings are models in `src/models/`. All are CC0, and `src/models/SOURCES.md` records where each came from.
+
 ## Heat and air
 
 The **Heat** button colours each room by its air temperature and shows air moving through openings. The model reads the same plan, so it follows any layout change.

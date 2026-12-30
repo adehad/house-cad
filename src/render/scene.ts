@@ -41,6 +41,7 @@ import { HeatView } from "./heat.ts";
 import { LAMP_COLOUR, LightBake, type Lamp } from "./bake.ts";
 import { HouseLight } from "./house-light.ts";
 import { createMaterials } from "./materials.ts";
+import { loadModels, type Models } from "./models.ts";
 import { buildFlat, buildGround, buildGroundStairs, buildRoof } from "./shell.ts";
 import { LANTERNS, buildLandscape, buildPlot } from "./site.ts";
 
@@ -164,11 +165,15 @@ export class HouseScene {
   /** Resolves once the graphics device is ready. */
   static async create(canvas: HTMLCanvasElement, camera: THREE.PerspectiveCamera): Promise<HouseScene> {
     const renderer = new THREE.WebGPURenderer({ canvas, antialias: false });
-    await renderer.init();
-    return new HouseScene(renderer, camera);
+    const [models] = await Promise.all([loadModels(), renderer.init()]);
+    return new HouseScene(renderer, camera, models);
   }
 
-  private constructor(renderer: THREE.WebGPURenderer, camera: THREE.PerspectiveCamera) {
+  private constructor(
+    renderer: THREE.WebGPURenderer,
+    camera: THREE.PerspectiveCamera,
+    private readonly models: Models,
+  ) {
     this.renderer = renderer;
     const software = drawsInSoftware(renderer);
     this.camera = camera;
@@ -269,7 +274,7 @@ export class HouseScene {
   private group(fill: (b: Batch) => void, base: number): THREE.Group {
     const b = new Batch(base);
     fill(b);
-    return b.build(this.materials);
+    return b.build(this.materials, this.models);
   }
 
   private flat(base: number): THREE.Group {
@@ -471,6 +476,8 @@ function drawsInSoftware(renderer: THREE.WebGPURenderer) {
 
 function dispose(group: THREE.Object3D) {
   group.traverse((o) => {
-    if (o instanceof THREE.Mesh) o.geometry.dispose();
+    // Copies of a model share its shape with every other group.
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+    else if (o instanceof THREE.Mesh) o.geometry.dispose();
   });
 }

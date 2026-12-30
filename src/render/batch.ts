@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Box } from "../walls.ts";
 import type { MaterialName, Materials } from "./materials.ts";
+import type { ModelName, Models } from "./models.ts";
 
 /** Materials cut and joined by hand, whose edges are eased. Walls and floors meet at sharp corners. */
 const EASED = new Map<MaterialName, number>([
@@ -22,6 +23,7 @@ const THIN = 0.008;
 /** Collects shapes and merges them into one mesh per material. Plan y becomes scene z. */
 export class Batch {
   private parts = new Map<MaterialName, THREE.BufferGeometry[]>();
+  private copies = new Map<ModelName, THREE.Matrix4[]>();
 
   constructor(private readonly base = 0) {}
 
@@ -37,6 +39,25 @@ export class Batch {
       b,
       EASED.has(material),
     );
+  }
+
+  /** Stands a model on a spot, turned about its foot. */
+  model(
+    name: ModelName,
+    x: number,
+    y: number,
+    z: number,
+    turn = 0,
+    size: number | [number, number, number] = 1,
+  ) {
+    const spot = new THREE.Matrix4().compose(
+      new THREE.Vector3(x, z + this.base, y),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn),
+      typeof size === "number" ? new THREE.Vector3().setScalar(size) : new THREE.Vector3(...size),
+    );
+    const list = this.copies.get(name);
+    if (list) list.push(spot);
+    else this.copies.set(name, [spot]);
   }
 
   /** Adds a stuffed cushion that fills a box and rises a little above it. */
@@ -79,7 +100,8 @@ export class Batch {
     this.add(material, g);
   }
 
-  build(materials: Materials): THREE.Group {
+  /** Needs the models only if some were added. */
+  build(materials: Materials, models?: Models): THREE.Group {
     const group = new THREE.Group();
     for (const [name, list] of this.parts) {
       const mesh = new THREE.Mesh(mergeGeometries(list), materials[name]);
@@ -89,6 +111,14 @@ export class Batch {
       mesh.name = name;
       group.add(mesh);
     }
+    for (const [name, spots] of this.copies)
+      for (const { geometry, material } of models![name]) {
+        const mesh = new THREE.InstancedMesh(geometry, material, spots.length);
+        spots.forEach((spot, i) => mesh.setMatrixAt(i, spot));
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.name = name;
+        group.add(mesh);
+      }
     return group;
   }
 }

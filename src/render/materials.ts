@@ -309,12 +309,8 @@ export function createMaterials() {
     glow: std({ color: "#ffd89a", emissive: "#ffb44d", emissiveIntensity: 0.4 }),
     passageGlow: std({ color: "#ffd89a", emissive: "#ffb44d", emissiveIntensity: 0.4 }),
     soil: std({ color: "#6d4c33" }),
-    leaf: std({ color: "#64733a", side: THREE.DoubleSide }),
-    frond: std({ color: "#6f8a45", side: THREE.DoubleSide }),
-    bark: std({ color: "#7b5c3e" }),
     water: std({ color: "#3c8b91", roughness: 0.08, metalness: 0.1 }),
     tank: std({ color: "#dfe7e6", roughness: 0.5 }),
-    paint: std({ color: "#a8322a", roughness: 0.35, metalness: 0.2 }),
     sand: std({
       map: coloured(14, plain("#d9b98a"), (x, y) => noise(x, y) * 0.14 + noise(x * 7, y * 7) * 0.08),
       normalMap: relief(14, (x, y) => noise(x * 3, y * 3) * 30 + noise(x * 11, y * 11) * 12),
