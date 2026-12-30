@@ -42,6 +42,11 @@ const SOFTWARE_BOUNCES = 1;
 const FIRST_LAYERS = 4;
 /** Frames longer than this, in milliseconds, halve the layers baked in the next one. */
 const LONG_FRAME = 120;
+/**
+ * Shares of work sent to the graphics chip before it has finished the first. With more, a slow chip
+ * falls behind and the page stops until it catches up. With fewer, the chip runs dry between frames.
+ */
+const QUEUE = 3;
 /** Light plaster passes light on many times before it fades. */
 const BOUNCES = 5;
 /** Passes that make a picture worth showing while the rest are baked. With fewer, rooms glare as eyes adapt to too little light. */
@@ -132,6 +137,10 @@ export class LightBake {
   /** Takes tens of megabytes and many shaders, so it is made only once there is light to work out. */
   private made: ProbeBaker | undefined;
   private carried = false;
+  /** Whether the lamps changed since the last bake began. */
+  private relit = false;
+  /** Shares of work that the graphics chip has not finished. */
+  private queued = 0;
   /** Strength of the sun in the last bake, or 0 before the first. */
   private bakedSun = 0;
   /** Whether a first bake is done, so there is light to draw with. */
@@ -244,37 +253,55 @@ export class LightBake {
   /** Does one frame's share of work. Returns whether the picture changed. */
   step(solids: THREE.Object3D[], shading: Shading): boolean {
     if (this.loaded) return false;
+    // Each job before the bake takes tenths of a second on a phone, so each gets a frame of its own.
+    if (!this.made) {
+      void this.baker;
+      return false;
+    }
     if (this.stale.shapes) {
-      // Slow enough to need a frame of its own.
       this.fill(solids, shading);
       return false;
     }
     // A bake under way runs to its end, so dragging the time slider still shows new light.
-    if ((this.stale.sun || this.stale.lamps) && this.baker.state !== "baking") {
+    if (this.stale.lamps && this.baker.state !== "baking") {
+      this.baker.glow(lit(this.baker.voxels, this.lamps));
+      this.stale.lamps = false;
+      this.stale.sun = this.relit = true;
+      return false;
+    }
+    if (this.stale.sun && this.baker.state !== "baking") {
       // What is left of the last bake would outshine much weaker light, so then it starts afresh.
       const close = Math.abs(Math.log2(this.sun.intensity / this.bakedSun)) < 1;
-      const carry = this.bakedSun > 0 && close && !this.stale.lamps;
-      if (this.stale.lamps) this.baker.glow(lit(this.baker.voxels, this.lamps));
+      const carry = this.bakedSun > 0 && close && !this.relit;
       this.baker.bounces = carry ? Math.min(UPDATE_PASSES, this.bounces) : this.bounces;
       this.baker.startBake(this.renderer, this.stage);
       if (carry) this.baker.carryOn();
       this.carried = carry;
       this.bakedSun = this.sun.intensity;
-      this.stale.sun = this.stale.lamps = false;
+      this.stale.sun = this.relit = false;
+      return false;
     }
-    if (this.baker.state !== "baking") return false;
+    if (this.baker.state !== "baking" || this.queued >= QUEUE) return false;
     const before = this.passes;
     const now = performance.now();
     if (now - this.stepped > LONG_FRAME) this.layers = Math.max(1, this.layers / 2);
     this.stepped = now;
     this.baker.layersPerFrame = this.first ? this.layers : 1;
     this.baker.step(this.renderer);
+    this.countWork();
     if (this.settled) this.first = false;
     if (this.passes === before) return false;
     if (!this.carried && this.passes < Math.min(ROUGH_PASSES, this.bounces + 1)) return false;
     this.show(this.baker.grid.texture!);
     this.ready = true;
     return true;
+  }
+
+  private countWork() {
+    const { device } = this.renderer.backend as { device?: GPUDevice };
+    if (!device) return;
+    this.queued++;
+    void device.queue.onSubmittedWorkDone().finally(() => this.queued--);
   }
 
   private get passes() {
