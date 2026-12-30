@@ -63,11 +63,12 @@ Weather is averaged from the typical-year files at [Climate.OneBuilding.org](htt
 
 The **Tours** button plays guided rides through the house. Each can be paused, stepped through or left at any time, and is a set of still views for people who ask for less motion.
 
-| Tour         | File in `src/tours` | What it follows                            |
-| ------------ | ------------------- | ------------------------------------------ |
-| Ride the air | `air.ts`            | Wind down the lantern and through a garden |
+| Tour         | File in `src/tours` | What it follows                                        |
+| ------------ | ------------------- | ------------------------------------------------------ |
+| Two ways in  | `arrivals.ts`       | A guest and the family, each from the street to a seat |
+| Ride the air | `air.ts`            | Wind down the lantern and through a garden             |
 
-Paths come from `src/plan.ts`, so they follow changes to the plan. The figures for air come from the heat model. Each tour's `note` says which parts are only illustrative.
+Paths come from `src/plan.ts`, so they follow changes to the plan. Walking routes are searched for among the same floors and obstacles that stop a visitor. The figures for air come from the heat model. Each tour's `note` says which parts are only illustrative.
 
 To add a tour, write a function that returns a `Tour`, list it in `src/tours/index.ts` and give it a button in `index.html`.
 

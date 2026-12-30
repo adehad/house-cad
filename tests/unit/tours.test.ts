@@ -1,10 +1,22 @@
 import { expect, test } from "bun:test";
 import { FANS } from "../../src/fittings.ts";
-import { ROOF_HOLES, SLAB_HOLES, coreWalls, flatObstacles, shaftWalls, subtract } from "../../src/nav.ts";
+import {
+  ROOF_HOLES,
+  SLAB_HOLES,
+  WALKER,
+  buildWorld,
+  coreWalls,
+  flatObstacles,
+  move,
+  shaftWalls,
+  subtract,
+  type Body,
+} from "../../src/nav.ts";
 import { CORES, DEPTH, FLATS, LANTERN, LANTERN_WALL, ROOF, SLAB, WELLS, WIDTH } from "../../src/plan.ts";
 import { simulate, windAtLantern } from "../../src/thermal/simulate.ts";
 import { AIR_HOUR, airCase, airTour } from "../../src/tours/air.ts";
-import { trackThrough } from "../../src/tours/track.ts";
+import { arrivalWalks, arrivalsTour, roomsOn } from "../../src/tours/arrivals.ts";
+import { trackThrough, type Point } from "../../src/tours/track.ts";
 import type { Box } from "../../src/walls.ts";
 
 const house = { x: 0, y: 0, w: WIDTH, d: DEPTH };
@@ -29,6 +41,7 @@ const TOURS = [
     const result = simulate(c);
     return ([0, 1] as const).map((flat) => ({ road: c.road, ...airTour(c, result, flat) }));
   }),
+  ...ROADS.flatMap((road) => [arrivalsTour(road)].map((t) => ({ road, ...t }))),
 ];
 
 test("no tour takes the eye into anything solid", () => {
@@ -66,6 +79,26 @@ test("the stops of every tour run in order, inside the scene they start in", () 
       expect(s.view, `${name}: ${s.title}`).toBeLessThan(starts[i + 1] ?? track.seconds + 1e-6);
       expect(sceneAt(s.view), `${name}: ${s.title}`).toBe(sceneAt(s.from));
     }
+  }
+});
+
+/** How far a body ends from the end of a route when it is driven along it. */
+function missedBy(road: "C" | "D", body: Body, points: Point[]) {
+  const world = buildWorld(road);
+  const [x, y, z] = points[0]!;
+  let me = { x, y, z };
+  for (const [px, py] of points.slice(1)) me = move(world, body, me, px - me.x, py - me.y);
+  const end = points.at(-1)!;
+  return Math.hypot(me.x - end[0], me.y - end[1], me.z - end[2]);
+}
+
+test("guest and family can walk to their seats, and share no room", () => {
+  for (const road of ROADS) {
+    const { guest, family } = arrivalWalks(road);
+    for (const leg of [guest, family].flatMap((a) => [a.outside, a.inside]))
+      expect(missedBy(road, WALKER, leg.points)).toBeLessThan(0.1);
+    const theirs = roomsOn(family.inside.points);
+    expect([...roomsOn(guest.inside.points)].filter((r) => theirs.has(r))).toEqual([]);
   }
 });
 
