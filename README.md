@@ -65,6 +65,7 @@ The **Tours** button plays guided rides through the house. Each can be paused, s
 
 | Tour                     | File in `src/tours` | What it follows                                        |
 | ------------------------ | ------------------- | ------------------------------------------------------ |
+| A day in the garden      | `day.ts`            | Blinds, daylight and lamps from morning to night       |
 | Two ways in              | `arrivals.ts`       | A guest and the family, each from the street to a seat |
 | Street to roof on wheels | `wheels.ts`         | A wheelchair user's way to a bedroom and the roof      |
 | Ride the air             | `air.ts`            | Wind down the lantern and through a garden             |

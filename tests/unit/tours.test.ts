@@ -17,6 +17,7 @@ import { CORES, DEPTH, FLATS, LANTERN, LANTERN_WALL, ROOF, SLAB, WELLS, WIDTH } 
 import { simulate, windAtLantern } from "../../src/thermal/simulate.ts";
 import { AIR_HOUR, airCase, airTour } from "../../src/tours/air.ts";
 import { arrivalWalks, arrivalsTour, roomsOn } from "../../src/tours/arrivals.ts";
+import { dayTour } from "../../src/tours/day.ts";
 import { trackThrough, type Point } from "../../src/tours/track.ts";
 import { wheelRoutes, wheelsTour } from "../../src/tours/wheels.ts";
 import type { Box } from "../../src/walls.ts";
@@ -44,6 +45,7 @@ const TOURS = [
     return ([0, 1] as const).map((flat) => ({ road: c.road, ...airTour(c, result, flat) }));
   }),
   ...ROADS.flatMap((road) => [arrivalsTour(road), wheelsTour(road)].map((t) => ({ road, ...t }))),
+  ...[dayTour()].map((t) => ({ road: "D", ...t })),
 ];
 
 test("no tour takes the eye into anything solid", () => {

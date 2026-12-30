@@ -120,3 +120,22 @@ test("a tour steps through still views and puts the house back when left", async
   expect(await page.evaluate(() => document.activeElement!.id)).toBe("tours-button");
   expect(errors).toEqual([]);
 }, 60_000);
+
+test("a tour sets the hour and the blinds of each scene", async () => {
+  const { page, errors } = await open();
+  const setting = (clock: string, blinds: string) =>
+    page.waitForFunction(
+      ([c, b]) =>
+        document.getElementById("clock")!.textContent === c &&
+        document.querySelector<HTMLInputElement>("input[name=blinds]:checked")!.value === b,
+      [clock, blinds],
+    );
+  await page.click("#tours-button");
+  await page.getByRole("button", { name: "A day in the garden" }).click();
+  await setting("07:00", "closed");
+  await page.keyboard.press("ArrowRight");
+  await setting("09:00", "raised");
+  await page.keyboard.press("Escape");
+  await setting("08:30", "raised");
+  expect(errors).toEqual([]);
+}, 60_000);

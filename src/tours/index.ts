@@ -2,6 +2,7 @@ import type { RoadSide } from "../render/scene.ts";
 import { simulateSlowly } from "../thermal/simulate.ts";
 import { airCase, airTour } from "./air.ts";
 import { arrivalsTour } from "./arrivals.ts";
+import { dayTour } from "./day.ts";
 import type { Tour } from "./track.ts";
 import { wheelsTour } from "./wheels.ts";
 
@@ -18,6 +19,7 @@ const air =
 
 /** Each tour by the name its button in the page carries. */
 export const TOURS = {
+  day: dayTour,
   arrivals: ({ road }) => arrivalsTour(road),
   wheels: ({ road }) => wheelsTour(road),
   "air-1": air(0),
