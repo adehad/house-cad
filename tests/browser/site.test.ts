@@ -54,6 +54,30 @@ test("the room list opens every room and nothing throws", async () => {
   expect(errors).toEqual([]);
 }, 60_000);
 
+test("the floor plan opens on the visitor's floor and leads to the others", async () => {
+  const { page } = await open();
+  const pick = async (floor: string, place: string) => {
+    await page.click("[popovertarget=rooms]");
+    await page.selectOption("#map-floor", floor);
+    await page.getByRole("button", { name: place, exact: true }).click();
+  };
+  const place = (text: string) =>
+    page.waitForFunction((t) => document.getElementById("place")!.textContent === t, text);
+  await pick("flat2", "Women's majlis");
+  await place("Women's majlis, Flat 2");
+  await page.click("[popovertarget=rooms]");
+  expect(await page.inputValue("#map-floor")).toBe("flat2");
+  expect(await page.textContent("#map [aria-current]")).toBe("Women's majlis");
+  await page.keyboard.press("Escape");
+  await pick("roof", "Women's entrance");
+  await page.waitForFunction(
+    (roof) => document.getElementById("view")!.dataset["at"]!.endsWith(roof),
+    ROOF.toFixed(2),
+  );
+  await pick("ground", "Ground floor garden");
+  await place("Ground floor garden");
+}, 60_000);
+
 test("a wheelchair user takes the lift to the roof", async () => {
   const { page } = await open();
   await page.click("[data-mode=wheelchair]");

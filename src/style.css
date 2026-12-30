@@ -168,12 +168,6 @@ output {
   padding: 14px;
   color: var(--text);
 }
-#rooms:popover-open {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 10px;
-}
-#rooms h2,
 legend,
 caption {
   margin: 0 0 4px;
@@ -182,11 +176,106 @@ caption {
   font-weight: 600;
   text-align: start;
 }
-#rooms button {
+#rooms .field {
   display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+#map-floor {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #3a2c22;
+  color: var(--text);
+  font: inherit;
+}
+#map {
+  position: relative;
+  aspect-ratio: var(--shape);
+  width: min(100%, var(--shape) * (100dvh - 230px));
+  min-width: 290px;
+  margin: 0 auto 22px;
+}
+#map svg:not(button svg) {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  padding-inline: 8px;
-  text-align: start;
+  height: 100%;
+}
+#map .over {
+  pointer-events: none;
+}
+#map .walls {
+  fill: #cdb596;
+}
+#map .glass {
+  fill: #8fd0e6;
+}
+#map .things {
+  fill: rgb(255 236 208 / 0.09);
+}
+#map .well {
+  fill: rgb(240 180 92 / 0.2);
+}
+#map .green {
+  fill: rgb(125 165 90 / 0.35);
+}
+#map .me {
+  fill: #fff;
+  stroke: #2b2019;
+  stroke-width: 0.12;
+}
+#map button {
+  position: absolute;
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+}
+#map button:hover {
+  background: rgb(240 180 92 / 0.2);
+}
+#map button[aria-current] {
+  background: rgb(240 180 92 / 0.24);
+}
+#map button:focus-visible {
+  background: rgb(240 180 92 / 0.45);
+  outline-offset: -3px;
+}
+#map button span {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px;
+  font-size: 12px;
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+  text-shadow:
+    0 0 4px #2b2019,
+    0 0 4px #2b2019;
+}
+#map p {
+  position: absolute;
+  inset: 100% 0 auto;
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+#map[data-road="C"] {
+  translate: -8px 0;
+}
+#map[data-road="C"] p {
+  inset: 0 auto 0 100%;
+  margin: 0 0 0 1px;
+  writing-mode: vertical-rl;
 }
 fieldset {
   margin: 0 0 12px;
