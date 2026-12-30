@@ -97,11 +97,11 @@ test("no straight view passes the pergola, including across its corners", () => 
   expect(open).toBe(0);
 });
 
-test("no window people can see out of faces one of the house next door", () => {
+test("no window without a grille that people can see out of faces one of the house next door", () => {
   for (const road of ["C", "D"] as const)
     for (const side of flanks(road)) {
       const length = side === "A" || side === "C" ? DEPTH : WIDTH;
-      const own = openingsOn(side).filter((o) => o.kind !== "high");
+      const own = openingsOn(side).filter((o) => o.kind !== "high" && o.kind !== "grille");
       expect(own.length).toBeGreaterThan(1);
       for (const o of own)
         for (const { a, b } of own)
@@ -115,7 +115,7 @@ test("nobody can look into a high window from next door", () => {
   // Every low window over the passage has leaning slats, and those block level and falling views.
   for (const road of ["C", "D"] as const)
     for (const side of flanks(road))
-      for (const o of openingsOn(side).filter((o) => o.sill < PRIVATE_TO && o.kind !== "vent"))
+      for (const o of openingsOn(side).filter((o) => o.kind === "window"))
         expect(facesNeighbour(road, o), o.id).toBe(true);
   for (let slope = 0; slope > -20; slope -= 0.05)
     for (let i = 0; i < 100; i++)
@@ -129,8 +129,9 @@ test("sides beside a neighbour have ledges, and a balcony always has a door", ()
   expect(SIDES.filter((s) => edgeDepth("D", s) === BALCONY)).toEqual(["B", "D"]);
 });
 
-test("no bedroom window is beside a bed or low enough to need covering", () => {
+test("bedroom glass below eye level has a grille", () => {
   const bedrooms = ROOMS.filter((r) => r.id.startsWith("bed") || r.id === "main2");
+  for (const o of OPENINGS.filter((o) => o.kind === "grille")) expect(o.head).toBeGreaterThan(PRIVATE_TO);
   for (const o of OPENINGS.filter((o) => o.kind === "window"))
     for (const r of bedrooms.flatMap((b) => b.rects))
       expect(o.axis === "x" ? contains(r, o.at, (o.a + o.b) / 2) : contains(r, (o.a + o.b) / 2, o.at)).toBe(

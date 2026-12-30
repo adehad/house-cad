@@ -21,7 +21,7 @@ export const sidesOf = (o: Opening) => {
 
 /** Direction from an opening towards the private room its blind hangs in, or 0 when it has none. */
 export function blindFaces(o: Opening): -1 | 0 | 1 {
-  if (o.kind !== "window" && o.kind !== "high") return 0;
+  if (!["window", "high", "grille"].includes(o.kind)) return 0;
   const { low, high } = sidesOf(o);
   if (low && PRIVATE_ROOMS.has(low)) return -1;
   return high && PRIVATE_ROOMS.has(high) ? 1 : 0;
