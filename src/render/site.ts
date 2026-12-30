@@ -14,7 +14,6 @@ import {
 } from "../plan.ts";
 import { BIKE_BAYS, edgePlanting } from "../nav.ts";
 import { Batch, type Corner } from "./batch.ts";
-import { plant } from "./furnish.ts";
 
 /** The sloping floor, planting, ramps and parking of one plot. */
 export function buildPlot(b: Batch, road: Side) {
@@ -55,8 +54,13 @@ export function buildPlot(b: Batch, road: Side) {
   }
   edgePlanting(road).forEach((r, i) => bed(b, r, EDGE_LEVEL + 0.35, i));
   garden(b);
-  BIKE_BAYS.forEach((r, i) => bike(b, r, i));
-  car(b, CAR_BAY[road]);
+  for (const r of BIKE_BAYS) {
+    const [x, y] = [r.x + r.w / 2, r.y + r.d / 2];
+    b.model("motorbike", x, y, groundLevel(x, y));
+  }
+  const bay = CAR_BAY[road];
+  const [x, y] = [bay.x + bay.w / 2, bay.y + bay.d / 2];
+  b.model("car", x, y, groundLevel(x, y), bay.w > bay.d ? 0 : Math.PI / 2);
 }
 
 function bed(b: Batch, r: Rect, top: number, seed: number) {
@@ -68,13 +72,13 @@ function bed(b: Batch, r: Rect, top: number, seed: number) {
     const at = ((i + 0.5) / count) * along;
     const side = (i % 2 ? 0.12 : -0.12) as number;
     const wide = r.w > r.d;
-    plant(
-      b,
+    b.model(
+      "plant",
       wide ? r.x + at : r.x + r.w / 2 + side,
       wide ? r.y + r.d / 2 + side : r.y + at,
       top,
-      0.5 + ((i + seed) % 3) * 0.16,
-      i + seed,
+      (i + seed) * 2.4,
+      0.95 + ((i + seed) % 3) * 0.2,
     );
   }
 }
@@ -116,16 +120,7 @@ function garden(b: Batch) {
   for (const [x, y] of TREES) {
     b.box("plaster", { x: x - 0.4, y: y - 0.4, w: 0.8, d: 0.8, z, h: 0.4 });
     b.box("soil", { x: x - 0.34, y: y - 0.34, w: 0.68, d: 0.68, z: z + 0.4, h: 0.01 });
-    b.add("bark", new THREE.CylinderGeometry(0.04, 0.06, 1, 8).translate(x, z + 0.9, y));
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      b.add(
-        "leaf",
-        new THREE.IcosahedronGeometry(0.3, 1)
-          .scale(1, 0.8, 1)
-          .translate(x + Math.cos(a) * 0.24, z + 1.5 + (i % 2) * 0.18, y + Math.sin(a) * 0.24),
-      );
-    }
+    b.model("tree", x, y, z + 0.37, x * 2 + y, 0.7);
     for (let i = 0; i < 6; i++)
       b.add(
         "glow",
@@ -136,131 +131,14 @@ function garden(b: Batch) {
         ),
       );
     for (let i = 0; i < 4; i++)
-      plant(b, x + (i % 2 ? 0.2 : -0.2), y + (i < 2 ? 0.2 : -0.2), z + 0.4, 0.35, i);
+      b.model("plant", x + (i % 2 ? 0.2 : -0.2), y + (i < 2 ? 0.2 : -0.2), z + 0.4, i * 1.7, 0.5);
   }
-}
-
-function bike(b: Batch, r: Rect, seed: number) {
-  const y = r.y + r.d / 2;
-  const z = groundLevel(r.x + r.w / 2, y);
-  for (const x of [r.x + 0.35, r.x + r.w - 0.35]) {
-    b.add("dark", new THREE.TorusGeometry(0.26, 0.055, 8, 22).translate(x, z + 0.32, y));
-    b.add(
-      "metal",
-      new THREE.CylinderGeometry(0.06, 0.06, 0.1, 10).rotateX(Math.PI / 2).translate(x, z + 0.32, y),
-    );
-  }
-  const colour = seed % 2 ? "paint" : "cabinet";
-  b.box("dark", { x: r.x + 0.75, y: y - 0.13, w: 0.5, d: 0.26, z: z + 0.28, h: 0.32 });
-  b.add(
-    colour,
-    new THREE.SphereGeometry(0.2, 14, 10).scale(1.4, 0.75, 0.75).translate(r.x + 1.22, z + 0.78, y),
-  );
-  b.box("dark", { x: r.x + 0.3, y: y - 0.12, w: 0.72, d: 0.24, z: z + 0.7, h: 0.09 });
-  b.add(
-    "metal",
-    new THREE.CylinderGeometry(0.025, 0.025, 0.72, 8).rotateZ(0.42).translate(r.x + r.w - 0.5, z + 0.65, y),
-  );
-  b.box("dark", { x: r.x + r.w - 0.68, y: y - 0.34, w: 0.04, d: 0.68, z: z + 0.98, h: 0.035 });
-}
-
-/** A small pickup drawn along the longer side of its bay. */
-function car(b: Batch, bay: Rect) {
-  const along = bay.w > bay.d;
-  const length = 4.1;
-  const width = 1.62;
-  const cx = bay.x + bay.w / 2;
-  const cy = bay.y + bay.d / 2;
-  const z = groundLevel(cx, cy);
-  const put = (
-    m: "linen" | "dark" | "metal",
-    u: number,
-    v: number,
-    lu: number,
-    lv: number,
-    h0: number,
-    h: number,
-  ) =>
-    b.box(
-      m,
-      along
-        ? { x: cx + u, y: cy + v, w: lu, d: lv, z: z + h0, h }
-        : { x: cx + v, y: cy + u, w: lv, d: lu, z: z + h0, h },
-    );
-  const l = length / 2;
-  const w = width / 2;
-  put("linen", -l, -w, length, width, 0.36, 0.48);
-  put("linen", -0.75, -w + 0.06, 1.5, width - 0.12, 1.36, 0.08);
-  put("dark", -0.72, -w + 0.1, 1.44, width - 0.2, 0.84, 0.52);
-  put("dark", 0.85, -w + 0.1, l - 0.95, width - 0.2, 0.78, 0.07);
-  put("metal", -l - 0.06, -w + 0.05, 0.08, width - 0.1, 0.34, 0.14);
-  put("metal", l - 0.02, -w + 0.05, 0.08, width - 0.1, 0.34, 0.14);
-  for (const u of [-1.25, 1.25])
-    for (const v of [-w + 0.08, w - 0.08]) {
-      const g = new THREE.CylinderGeometry(0.33, 0.33, 0.2, 20);
-      if (along) g.rotateX(Math.PI / 2);
-      else g.rotateZ(Math.PI / 2);
-      b.add("dark", g.translate(along ? cx + u : cx + v, z + 0.33, along ? cy + v : cy + u));
-    }
 }
 
 const random = (seed: number) => {
   let s = seed;
   return () => (s = (s * 48271) % 2147483647) / 2147483647;
 };
-
-function palm(b: Batch, x: number, y: number, height: number, seed: number) {
-  const lean = Math.sin(seed) * 0.5;
-  for (let i = 0; i < 6; i++) {
-    const g = new THREE.CylinderGeometry(0.13 - i * 0.008, 0.16 - i * 0.008, height / 6 + 0.03, 8);
-    b.add("bark", g.translate(x + lean * (i / 6) ** 2, (height * (i + 0.5)) / 6, y));
-  }
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2 + seed;
-    const rise = i % 2 ? 0.75 : 0.25;
-    const points: number[] = [];
-    let previous: [number, number, number] = [0, 0, 0.05];
-    for (let s = 1; s <= 5; s++) {
-      const t = s / 5;
-      const next: [number, number, number] = [
-        t * 2.1,
-        rise * t * 1.6 - t * t * 1.9,
-        0.3 * Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.1)),
-      ];
-      const [x0, h0, w0] = previous;
-      const [x1, h1, w1] = next;
-      const sag = 0.12;
-      for (const k of [-1, 1])
-        points.push(
-          x0,
-          h0,
-          0,
-          x1,
-          h1,
-          0,
-          x1,
-          h1 - sag,
-          k * w1,
-          x0,
-          h0,
-          0,
-          x1,
-          h1 - sag,
-          k * w1,
-          x0,
-          h0 - sag,
-          k * w0,
-        );
-      previous = next;
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
-    g.rotateY(a);
-    g.translate(x + lean, height, y);
-    g.computeVertexNormals();
-    b.add("frond", g);
-  }
-}
 
 /** The road, the wadi floor, palms and the cliffs of the plateau. */
 export function buildLandscape(b: Batch, road: Side) {
@@ -284,7 +162,7 @@ export function buildLandscape(b: Batch, road: Side) {
     const near = Math.abs(x - cx) < 26 + SIDE_STRIP && Math.abs(y - cy) < 34;
     const onRoad = road === "D" ? Math.abs(y - along.y - 3) < 5 : Math.abs(x - along.x - 3) < 5;
     if (near || onRoad) continue;
-    palm(b, x, y, height, planted++);
+    b.model("palm", x, y, 0, planted++, height / 7);
   }
   cliffs(b);
 }

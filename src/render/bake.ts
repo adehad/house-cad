@@ -33,7 +33,7 @@ const ROUGH_PASSES = 2;
 const UPDATE_PASSES = 3;
 
 /** Finishes too thin or too open for a voxel. Screens are added by the light they let through. */
-const OPEN = new Set<string>(["glass", "slat", "blind", "lattice", "leaf", "frond", "glow", "passageGlow"]);
+const OPEN = new Set<string>(["glass", "slat", "blind", "lattice", "glow", "passageGlow"]);
 /** Far larger than the grid, which gets a floor of its own instead. */
 const WIDE = new Set<string>(["sand", "road", "rock"]);
 

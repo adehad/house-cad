@@ -36,37 +36,11 @@ function local(b: Batch, f: Furniture): { put: Local; length: number; depth: num
   };
 }
 
-/** Blades that rise from one spot and arch over. */
-function plant(b: Batch, x: number, y: number, z: number, size: number, seed: number) {
-  const leaves = 11;
-  const steps = 5;
-  for (let i = 0; i < leaves; i++) {
-    const turn = i * 2.4 + seed;
-    const length = size * (0.75 + ((i * 3) % 4) * 0.13);
-    const width = length * 0.075;
-    const g = new THREE.PlaneGeometry(2, 1, 2, steps);
-    const p = g.getAttribute("position");
-    let out = 0;
-    let up = 0;
-    for (let row = 0; row <= steps; row++) {
-      const along = row / steps;
-      const lean = 0.15 + (i / leaves) * 0.55 + along * (0.5 + ((i * 7) % 5) * 0.12);
-      const half = width * Math.sin(Math.PI * (0.18 + 0.82 * along)) ** 0.8;
-      for (let side = 0; side < 3; side++) {
-        const across = (side - 1) * half;
-        const fold = Math.abs(across) * 0.45;
-        const from = (steps - row) * 3 + side;
-        p.setXYZ(from, across, up + fold * Math.sin(lean), out - fold * Math.cos(lean));
-      }
-      out += (Math.sin(lean) * length) / steps;
-      up += (Math.cos(lean) * length) / steps;
-    }
-    g.computeVertexNormals();
-    g.rotateY(turn);
-    g.translate(x, z, y);
-    b.add("leaf", g);
-  }
-}
+/** The turn that faces a model away from the wall behind it. */
+const FACING = { A: Math.PI / 2, B: 0, C: -Math.PI / 2, D: Math.PI };
+
+/** Height of the bowl above the foot of the basin model, which is the end of its drain. */
+const BOWL = 0.144;
 
 const draw: Record<Furniture["kind"], (b: Batch, f: Furniture) => void> = {
   bed(b, f) {
@@ -175,18 +149,14 @@ const draw: Record<Furniture["kind"], (b: Batch, f: Furniture) => void> = {
     put("dark", 0.05, depth, 1.3, 0.025, 0.03, 0.4);
   },
   toilet(b, f) {
-    const { put, length, depth } = local(b, f);
-    put("ceramic", 0, 0, 0.35, length, 0.17, 0.5);
-    put("ceramic", 0.06, 0.1, 0, length - 0.12, depth - 0.2, 0.36);
-    put("ceramic", 0.02, 0.17, 0.34, length - 0.04, depth - 0.19, 0.1);
-    put("linen", 0.03, 0.19, 0.44, length - 0.06, depth - 0.22, 0.03);
+    const { put, length } = local(b, f);
+    b.model("toilet", f.x + f.w / 2, f.y + f.d / 2, f.z, FACING[f.back], [0.95, 1.1, 1.1]);
     put("metal", length + 0.3, 0.02, 0.72, 0.035, 0.62, 0.035);
   },
   basin(b, f) {
     const { put, length, depth } = local(b, f);
-    put("ceramic", 0, 0, 0, length, depth, f.h);
-    put("water", 0.07, 0.1, f.h - 0.005, length - 0.14, depth - 0.16, 0.01);
-    put("brass", length / 2 - 0.015, 0.03, f.h, 0.03, 0.03, 0.16);
+    const middle = [f.x + f.w / 2, f.y + f.d / 2] as const;
+    b.model("basin", ...middle, f.z - BOWL, FACING[f.back], [length / 0.49, 1, depth / 0.3]);
     put("metal", 0.02, 0, 0.42, length - 0.04, 0.015, 0.75);
   },
   shower(b, f) {
@@ -201,11 +171,7 @@ const draw: Record<Furniture["kind"], (b: Batch, f: Furniture) => void> = {
   table(b, f) {
     b.box("timber", { ...f, z: f.h - 0.06, h: 0.06 });
     b.box("timber", { x: f.x + 0.12, y: f.y + 0.12, w: f.w - 0.24, d: f.d - 0.24, z: 0.02, h: f.h - 0.08 });
-    b.add(
-      "brass",
-      new THREE.CylinderGeometry(0.22, 0.2, 0.03, 24).translate(f.x + f.w / 2, f.h + 0.015, f.y + f.d / 2),
-    );
-    b.add("brass", new THREE.SphereGeometry(0.08, 16, 12).translate(f.x + f.w / 2, f.h + 0.1, f.y + f.d / 2));
+    b.model("teaSet", f.x + f.w / 2, f.y + f.d / 2, f.h, 0.6, 1.2);
   },
   planter(b, f) {
     b.box("plaster", f, 0.015);
@@ -214,13 +180,13 @@ const draw: Record<Furniture["kind"], (b: Batch, f: Furniture) => void> = {
     const count = Math.round(along / 0.32);
     for (let i = 0; i < count; i++) {
       const at = ((i + 0.5) / count) * along;
-      plant(
-        b,
+      b.model(
+        "plant",
         f.w > f.d ? f.x + at : f.x + f.w / 2,
         f.w > f.d ? f.y + f.d / 2 : f.y + at,
         f.h,
-        0.42 + (i % 3) * 0.1,
-        i,
+        i * 2.4,
+        0.75 + (i % 3) * 0.15,
       );
     }
   },
@@ -322,5 +288,3 @@ function lamp(b: Batch, l: Light) {
 export function lampAt({ x, y, faces }: Light): [number, number] {
   return faces ? [x + faces[0] * 0.17, y + faces[1] * 0.17] : [x, y];
 }
-
-export { plant };
