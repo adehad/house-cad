@@ -3,6 +3,7 @@ import { simulateSlowly } from "../thermal/simulate.ts";
 import { airCase, airTour } from "./air.ts";
 import { arrivalsTour } from "./arrivals.ts";
 import { dayTour } from "./day.ts";
+import { daylightTour } from "./daylight.ts";
 import type { Tour } from "./track.ts";
 import { wheelsTour } from "./wheels.ts";
 
@@ -22,6 +23,7 @@ export const TOURS = {
   day: dayTour,
   arrivals: ({ road }) => arrivalsTour(road),
   wheels: ({ road }) => wheelsTour(road),
+  daylight: daylightTour,
   "air-1": air(0),
   "air-2": air(1),
 } satisfies Record<string, Prepare>;
