@@ -12,7 +12,7 @@ export type RoomKind = "bed" | "wet" | "hall" | "garden" | "majlis" | "kitchen" 
 export type Room = { id: string; name: string; kind: RoomKind; rects: Rect[] };
 
 /** A "high" opening starts above eye level, in an outer wall or between two rooms. */
-export type OpeningKind = "window" | "high" | "door" | "split" | "fold" | "vent";
+export type OpeningKind = "window" | "high" | "grille" | "door" | "split" | "fold" | "vent";
 
 /** A hole in a wall. The wall lies on x = at or y = at, and the hole runs from a to b along it. */
 export type Opening = {
@@ -108,8 +108,10 @@ const vent = hole("vent", 1.75, WINDOW_HEAD);
 const HIGH_HEAD = CEILING - 0.1;
 /** Starts above the AC units and the heads of ordinary windows. */
 const high = hole("high", 2.95, HIGH_HEAD);
-/** Bedrooms have no other window, so theirs is taller. */
+/** Bedrooms have no ordinary window, so theirs is taller and stands on a grilled one. */
 const bedHigh = hole("high", 2.1, HIGH_HEAD);
+/** Glass behind a pierced timber grille that reaches above eye level. */
+const grille = hole("grille", 1.1, 2.1);
 /** Brings light from the garden into the rooms round it. */
 const band = hole("high", 2.2, HIGH_HEAD);
 
@@ -128,7 +130,9 @@ export const OPENINGS: Opening[] = [
 
   high("wc2-high", "x", 0, 0.2, 2),
   high("shower-high", "x", 0, 2.4, 5.5),
+  grille("bed1-grille", "x", 0, 5.9, 9.1),
   bedHigh("bed1-high", "x", 0, 5.9, 9.1),
+  grille("bed2-grille", "x", 0, 9.5, 12.7),
   bedHigh("bed2-high", "x", 0, 9.5, 12.7),
   high("wc1-high", "x", 0, 13.1, 14.7),
   high("mens-core-high", "x", 0, 15.3, 20.3),
@@ -136,6 +140,7 @@ export const OPENINGS: Opening[] = [
   high("ensuite1-high", "y", 0, 5, 6.7),
   high("main1-high", "y", 0, 7.1, 8.8),
   high("womens-core-high", "x", WIDTH, 0.3, 5.3),
+  grille("main2-grille", "x", WIDTH, 5.9, 8.8),
   bedHigh("main2-high", "x", WIDTH, 5.9, 8.8),
   high("ensuite2-high", "x", WIDTH, 9.2, 11),
   high("womens-high", "x", WIDTH, 11.4, 14.7),

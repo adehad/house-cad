@@ -86,6 +86,7 @@ const CLEAR: Record<Gap["kind"], number> = {
   window: 0.45,
   vent: 0.5,
   high: 0.45,
+  grille: 0.3,
   door: 1,
   split: 1,
   fold: 0.85,
@@ -177,7 +178,7 @@ function sunlight(c: Case, hour: number) {
 }
 
 const isNight = (hour: number) => hour >= NIGHT_AIR[0] || hour < NIGHT_AIR[1];
-const isOuterWindow = (gap: Gap) => gap.b === OUTSIDE && (gap.kind === "window" || gap.kind === "high");
+const isOuterWindow = (gap: Gap) => gap.b === OUTSIDE && ["window", "high", "grille"].includes(gap.kind);
 
 function isOpen(c: Case, gap: Gap, hour: number, wet: boolean): boolean {
   if (gap.kind === "floor" || gap.kind === "vent") return true;

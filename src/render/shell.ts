@@ -162,6 +162,30 @@ function highWindow(b: Batch, w: Wall, o: Opening) {
   frame(o.a, length, o.head - bar, bar);
 }
 
+/** Casements behind pierced timber shutters, which stand near the wall's outer face to stop sun before the glass. */
+function grilledWindow(b: Batch, w: Wall, o: Opening) {
+  highWindow(b, w, o);
+  const p = onWall(w);
+  const [lo, hi] = across(w);
+  const face = w.outward < 0 ? lo + 0.05 : hi - 0.05;
+  const bar = 0.04;
+  const leaves = Math.round((o.b - o.a) / 0.8);
+  const wide = (o.b - o.a) / leaves;
+  const h = o.head - o.sill;
+  for (let i = 0; i < leaves; i++) {
+    const a = o.a + i * wide;
+    for (const q of [a, a + wide - bar]) b.box("timber", p.box(q, bar, face - bar / 2, bar, o.sill, h));
+    for (const z of [o.sill, o.head - bar]) b.box("timber", p.box(a, wide, face - bar / 2, bar, z, bar));
+  }
+  b.quad(
+    "lattice",
+    p.corner(o.a, face, o.sill),
+    p.corner(o.b, face, o.sill),
+    p.corner(o.b, face, o.head),
+    p.corner(o.a, face, o.head),
+  );
+}
+
 /** Outdoor AC unit behind a star screen, open at the top. */
 function outdoorUnit(b: Batch, p: ReturnType<typeof onWall>, c: number, face: number, out: number) {
   const depth = (from: number, thick: number) => (out < 0 ? face - from - thick : face + from);
@@ -350,6 +374,7 @@ export function buildFlat(b: Batch, flat: 0 | 1) {
     plasterSkins(b, wall);
     for (const o of wall.openings)
       if (o.kind === "high") highWindow(b, wall, o);
+      else if (o.kind === "grille") grilledWindow(b, wall, o);
       else if (o.kind === "window" || o.kind === "vent") windowUnit(b, wall, o);
       else innerUnit(b, wall, o);
   }

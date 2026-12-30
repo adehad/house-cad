@@ -63,7 +63,7 @@ test("wall lights sit on solid wall that nothing covers", () => {
 
 test("every opening into a bedroom or majlis has a blind", () => {
   const rooms = roomsOf("bed", "majlis");
-  for (const o of OPENINGS.filter((o) => o.kind === "window" || o.kind === "high")) {
+  for (const o of OPENINGS.filter((o) => ["window", "high", "grille"].includes(o.kind))) {
     const { low, high } = sidesOf(o);
     expect(BLINDS.includes(o), o.id).toBe([low, high].some((id) => rooms.includes(id!)));
   }

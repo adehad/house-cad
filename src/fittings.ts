@@ -58,14 +58,14 @@ const wall = (room: string, x: number, y: number, dx: number, dy: number): Light
 /** Wall lights hang below fan blades and ceiling lights stay clear of them, so no blade chops the light. */
 export const LIGHTS: Light[] = [
   wall("bed1", 1.65, 5.7, 0, 1),
-  wall("bed1", 0, 8.1, 1, 0),
+  wall("bed1", 3.3, 6.8, -1, 0),
   wall("bed2", 1.65, 12.9, 0, -1),
-  wall("bed2", 0, 10.9, 1, 0),
+  wall("bed2", 3.3, 11.7, -1, 0),
   wall("main1", 6.2, 5.7, 0, -1),
   wall("main1", 9, 5.25, -1, 0),
   ceiling("main1", 7.6, 1.2),
   wall("main2", 12, 5.7, 0, 1),
-  wall("main2", 13.8, 7.95, -1, 0),
+  wall("main2", 10.2, 6.9, 1, 0),
   wall("garden", 3.3, 7.3, 1, 0),
   wall("garden", 3.3, 12.4, 1, 0),
   wall("garden", 10.2, 9.9, -1, 0),

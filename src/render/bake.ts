@@ -105,6 +105,7 @@ function screens(shading: Shading, lattice: number, paint: Record<string, THREE.
       if (blinds === "closed" && blindFaces(o)) add(o.sill, o.head, 0);
       else if (facesNeighbour(road, o)) add(o.sill, o.head, LEDGE_SLATS_PASS);
       else if (isBalconyDoor(o)) add(o.sill, o.head, BALCONY_PASS);
+      else if (o.kind === "grille") add(o.sill, o.head, lattice);
       else if (o.kind === "window" || o.kind === "vent") {
         add(o.sill, PRIVATE_TO, slats);
         add(PRIVATE_TO, o.head, lattice);
