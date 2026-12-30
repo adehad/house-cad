@@ -218,10 +218,10 @@ const draw: Record<Furniture["kind"], (b: Batch, f: Furniture) => void> = {
 
 function rugs(b: Batch) {
   for (const [x, y, w, d] of [
-    [5.8, 15.95, 2.1, 2.3],
-    [10.5, 11.6, 2.3, 1.7],
-    [9.3, 14.5, 1.9, 1.4],
-    [4.12, 10.3, 1.05, 2.8],
+    [5.8, 16.65, 2.1, 2.9],
+    [10.5, 12.3, 2.3, 1.7],
+    [9.3, 15.2, 1.9, 1.4],
+    [4.12, 11, 1.05, 2.8],
   ] as const)
     b.box("cushion", { x, y, w, d, z: 0, h: 0.012 });
 }

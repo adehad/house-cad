@@ -40,9 +40,9 @@ export function buildRoof(b: Batch) {
   for (const core of CORES) {
     for (const w of coreWalls(core, 2.6)) b.box("earth", w);
     coreFittings(b, core, 2.6);
-    const lid = placeInCore(core, { x: -0.45, y: 14.05, w: 5.3, d: 5.6 });
+    const lid = placeInCore(core, { x: -0.45, y: 14.75, w: 5.3, d: 6.3 });
     b.box("plaster", { ...lid, z: 2.6, h: 0.16 });
-    b.box("timber", { ...placeInCore(core, { x: 1.2, y: 15.66, w: 1.2, d: 0.06 }), z: 0, h: 1.05 });
+    b.box("timber", { ...placeInCore(core, { x: 1.2, y: 16.36, w: 1.2, d: 0.06 }), z: 0, h: 1.05 });
   }
   solarRoof(b);
   sideSlats(b);
@@ -60,9 +60,9 @@ export function buildRoof(b: Batch) {
   for (const [x, y] of [
     [0.3, 0.4],
     [0.3, 4.4],
-    [0.3, 13.4],
+    [0.3, 14.1],
     [5.2, 0.3],
-    [13.2, 9.2],
+    [13.2, 9.9],
   ] as const) {
     b.box("plaster", { x, y, z: 0, w: 0.3, d: 0.3, h: 1.4 });
     b.box("metal", { x: x - 0.05, y: y - 0.05, z: 1.4, w: 0.4, d: 0.4, h: 0.06 });
@@ -107,7 +107,7 @@ const LOW = 3.35;
 const FALL = Math.tan((10 * Math.PI) / 180);
 const OVERHANG = 0.3;
 const COLUMNS = 5;
-const ROWS = 11;
+const ROWS = 12;
 const PANEL = 1.16;
 const WING = COLUMNS * PANEL;
 const WEST = -OUTER_WALL - OVERHANG;
@@ -165,7 +165,7 @@ function solarRoof(b: Batch) {
     for (const lip of [x, x + 0.16])
       b.box("metal", { x: lip, y: NORTH, z: LOW - 0.17, w: 0.02, d: SOUTH - NORTH, h: 0.14 });
   }
-  for (const y of [0, 2.5, 5, 14.2, 16.7, DEPTH]) {
+  for (const y of [0, 2.85, 5.7, 14.9, 17.75, DEPTH]) {
     sloping("timber", WEST, west, y - 0.07, y + 0.07, -0.26, 0.2);
     sloping("timber", east, EAST, y - 0.07, y + 0.07, -0.26, 0.2);
     b.box("timber", { x: west, y: y - 0.07, z: LOW - 0.4, w: east - west, d: 0.14, h: 0.2 });
@@ -343,7 +343,7 @@ function waterPipes(b: Batch) {
     for (const py of [t.y, t.y + t.d - 0.08])
       b.box("timber", { x: px, y: py, z: 0, w: 0.08, d: 0.08, h: top + 0.1 });
   const [west, east] = [WELLS[1].x - 0.19, WELLS[0].x + WELLS[0].w + 0.15];
-  const tap = 11.6;
+  const tap = 12.3;
   for (const [px, run] of [
     [west, x + 0.3],
     [east, x + w - 0.34],

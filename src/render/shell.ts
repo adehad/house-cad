@@ -28,7 +28,16 @@ import {
 } from "../plan.ts";
 import { LIGHT_RING } from "../fittings.ts";
 import { FURNITURE } from "../furniture.ts";
-import { CLIMBS, SLAB_HOLES, coreInner, coreWalls, pillars, shaftWalls, subtract } from "../nav.ts";
+import {
+  CLIMBS,
+  FLIGHT_STEPS,
+  SLAB_HOLES,
+  coreInner,
+  coreWalls,
+  pillars,
+  shaftWalls,
+  subtract,
+} from "../nav.ts";
 import { HOUSE, LANE_DOOR, laneEntries } from "../outside.ts";
 import { WALLS, across, solidParts, type Box, type Wall } from "../walls.ts";
 import type { Batch, Corner } from "./batch.ts";
@@ -132,9 +141,9 @@ function indoorUnit(b: Batch, axis: "x" | "y", at: number, into: 1 | -1, along: 
 
 /** Units of the bedrooms whose only windows are high. Their outdoor halves stand on the ledges. */
 function bedroomUnits(b: Batch) {
-  indoorUnit(b, "y", 5.06, 1, 2.6);
-  indoorUnit(b, "y", 12.14, -1, 2.6);
-  indoorUnit(b, "y", 5.06, 1, 10.85);
+  indoorUnit(b, "y", 5.76, 1, 2.6);
+  indoorUnit(b, "y", 12.84, -1, 2.6);
+  indoorUnit(b, "y", 5.76, 1, 10.85);
 }
 
 /** A row of double-glazed casements between timber mullions, above eye level. */
@@ -281,7 +290,7 @@ function pergola(b: Batch) {
 /** Stairs of one storey, from a height above the batch's base. */
 function flight(b: Batch, core: Core, from: number, height: number) {
   const { flightUp, flightBack, halfLanding } = CORE_PARTS;
-  const steps = 10;
+  const steps = FLIGHT_STEPS;
   const run = flightUp.d / steps;
   const rise = height / 2 / steps;
   const place = (r: Rect, z: number, h: number) =>
@@ -301,9 +310,9 @@ export function coreFittings(b: Batch, core: Core, height: number) {
   for (const box of coreInner(core, height)) b.box("room", box);
   const { lift } = CORE_PARTS;
   const at = (r: Rect, z: number, h: number, m: MaterialName) => b.box(m, { ...placeInCore(core, r), z, h });
-  at({ x: 3.0, y: 15.66, w: 0.05, d: 0.05 }, 0, 2.15, "brass");
-  at({ x: 4.25, y: 15.66, w: 0.05, d: 0.05 }, 0, 2.15, "brass");
-  at({ x: 3.0, y: 15.66, w: 1.3, d: 0.05 }, 2.1, 0.06, "brass");
+  at({ x: 3.0, y: 16.36, w: 0.05, d: 0.05 }, 0, 2.15, "brass");
+  at({ x: 4.25, y: 16.36, w: 0.05, d: 0.05 }, 0, 2.15, "brass");
+  at({ x: 3.0, y: 16.36, w: 1.3, d: 0.05 }, 2.1, 0.06, "brass");
   at({ x: lift.x + 0.03, y: lift.y + lift.d - 0.08, w: lift.w - 0.06, d: 0.03 }, 0.9, 1.1, "metal");
   at({ x: lift.x + 0.03, y: lift.y + lift.d - 0.13, w: lift.w - 0.06, d: 0.04 }, 0.82, 0.04, "brass");
   at({ x: lift.x + 0.5, y: lift.y + 0.6, w: 1.2, d: 1.1 }, height - 0.12, 0.03, "glow");
@@ -364,7 +373,7 @@ function shaft(b: Batch) {
 
 /** Carved lime plaster on the garden's north wall. */
 function carvedWall(b: Batch) {
-  b.box("carved", { x: 5, y: 5.06, z: 0.55, w: 3.9, d: 0.02, h: 1.55 });
+  b.box("carved", { x: 5, y: 5.76, z: 0.55, w: 3.9, d: 0.02, h: 1.55 });
 }
 
 /** A ring hung under the light well. One strip faces up to the ceiling and shaft, and a thin one shows below. */
@@ -408,7 +417,7 @@ function coreArches(b: Batch) {
   const frame = 0.14;
   for (const core of CORES)
     for (const [axis, at, centres] of [
-      ["x", 0, [15.45, 17.95]],
+      ["x", 0, [16.15, 19]],
       ["y", DEPTH, [1.15, 3.55]],
     ] as const)
       for (const c of centres) {
@@ -484,12 +493,12 @@ export function buildGround(b: Batch) {
     b.add("plaster", stand(g, axis, at, (a + c) / 2, 0));
   };
   for (const [a, c] of [
-    [5, 8.6],
-    [8.6, 14.2],
+    [5.7, 9.3],
+    [9.3, 14.9],
   ] as const)
     for (const x of [0, WIDTH]) arch("x", x, a, c);
-  arch("x", 0, 0, 5);
-  arch("x", WIDTH, 14.2, DEPTH);
+  arch("x", 0, 0, 5.7);
+  arch("x", WIDTH, 14.9, DEPTH);
   for (const [y, spans] of [
     [
       0,

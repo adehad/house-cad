@@ -79,7 +79,7 @@ export function subtract(area: Rect, holes: Rect[]): Rect[] {
   return parts;
 }
 
-const STAIR_WELL: Rect = { x: 0, y: 15.7, w: 2.4, d: 3.5 };
+const STAIR_WELL: Rect = { x: 0, y: 16.4, w: 2.4, d: 4.2 };
 
 /** Openings in the floor of each flat. */
 export const SLAB_HOLES: Rect[] = [
@@ -100,6 +100,9 @@ export const CLIMBS = [
   [FLATS[1], ROOF],
 ] as const;
 
+/** Steps in each of the two flights between storeys. */
+export const FLIGHT_STEPS = 12;
+
 /** Walls around a well, from the floor of the storey they stand in. */
 export const shaftWalls = (well: Rect, height: number): Box[] =>
   subtract(grow(well, SHAFT_WALL), [well]).map((r) => ({ ...r, z: 0, h: height }));
@@ -114,16 +117,16 @@ export function coreWalls(core: Core, height: number, laneDoor = false): Box[] {
   const parts: Box[] = [
     ...(laneDoor
       ? [
-          { x: -t, y: 14.2, z: 0, w: t, d: LANE_DOOR.a - 14.2, h: height },
+          { x: -t, y: 14.9, z: 0, w: t, d: LANE_DOOR.a - 14.9, h: height },
           { x: -t, y: LANE_DOOR.b, z: 0, w: t, d: DEPTH + t - LANE_DOOR.b, h: height },
           { x: -t, y: LANE_DOOR.a, z: sill, w: t, d: LANE_DOOR.b - LANE_DOOR.a, h: height - sill },
         ]
-      : [{ x: -t, y: 14.2, z: 0, w: t, d: 5 + t, h: height }]),
+      : [{ x: -t, y: 14.9, z: 0, w: t, d: 5.7 + t, h: height }]),
     { x: 0, y: DEPTH, z: 0, w: 4.8, d: t, h: height },
-    { x: 4.65, y: 14.35, z: 0, w: 0.15, d: 4.85, h: height },
-    { x: 0, y: 14.2, z: 0, w: doorA, d: 0.15, h: height },
-    { x: doorB, y: 14.2, z: 0, w: 4.8 - doorB, d: 0.15, h: height },
-    { x: doorA, y: 14.2, z: head, w: doorB - doorA, d: 0.15, h: height - head },
+    { x: 4.65, y: 15.05, z: 0, w: 0.15, d: 5.55, h: height },
+    { x: 0, y: 14.9, z: 0, w: doorA, d: 0.15, h: height },
+    { x: doorB, y: 14.9, z: 0, w: 4.8 - doorB, d: 0.15, h: height },
+    { x: doorA, y: 14.9, z: head, w: doorB - doorA, d: 0.15, h: height - head },
   ];
   return parts.map((b) => ({ ...b, ...placeInCore(core, b) }));
 }
@@ -132,12 +135,12 @@ export function coreWalls(core: Core, height: number, laneDoor = false): Box[] {
 export function coreInner(core: Core, height: number): Box[] {
   const { lift } = CORE_PARTS;
   const parts: Box[] = [
-    { x: 1.17, y: 15.7, z: 0, w: 0.06, d: 2.3, h: height },
-    { x: 2.4, y: 15.7, z: 0, w: 0.15, d: 3.5, h: height },
+    { x: 1.17, y: 16.4, z: 0, w: 0.06, d: 3, h: height },
+    { x: 2.4, y: 16.4, z: 0, w: 0.15, d: 4.2, h: height },
     { x: 2.55, y: lift.y + lift.d, z: 0, w: 2.25, d: 0.12, h: height },
-    { x: 2.55, y: 15.7, z: 0, w: 0.5, d: 0.1, h: height },
-    { x: 4.25, y: 15.7, z: 0, w: 0.55, d: 0.1, h: height },
-    { x: 3.05, y: 15.7, z: 2.1, w: 1.2, d: 0.1, h: height - 2.1 },
+    { x: 2.55, y: 16.4, z: 0, w: 0.5, d: 0.1, h: height },
+    { x: 4.25, y: 16.4, z: 0, w: 0.55, d: 0.1, h: height },
+    { x: 3.05, y: 16.4, z: 2.1, w: 1.2, d: 0.1, h: height - 2.1 },
   ];
   return parts.map((b) => ({ ...b, ...placeInCore(core, b) }));
 }
@@ -186,14 +189,14 @@ export function edgePlanting(road: Side): Rect[] {
         side === "B" || side === "D" ? [r.x - gap, r.x + r.w + gap] : [r.y - gap, r.y + r.d + gap],
       );
   return [
-    ...cutRange(0, 14, cuts("A")).map(([a, b]) => ({ x: 0, y: a, w: p, d: b - a })),
+    ...cutRange(0, 14.7, cuts("A")).map(([a, b]) => ({ x: 0, y: a, w: p, d: b - a })),
     ...cutRange(p, 8.8, cuts("B")).map(([a, b]) => ({ x: a, y: 0, w: b - a, d: p })),
-    ...cutRange(5.2, DEPTH, cuts("C")).map(([a, b]) => ({ x: WIDTH - p, y: a, w: p, d: b - a })),
+    ...cutRange(5.9, DEPTH, cuts("C")).map(([a, b]) => ({ x: WIDTH - p, y: a, w: p, d: b - a })),
     ...cutRange(5, WIDTH - p, cuts("D")).map(([a, b]) => ({ x: a, y: DEPTH - p, w: b - a, d: p })),
   ];
 }
 
-export const BIKE_BAYS: Rect[] = [0, 1, 2, 3, 4].map((i) => ({ x: 1.1, y: 5.6 + i * 1.2, w: 2, d: 0.7 }));
+export const BIKE_BAYS: Rect[] = [0, 1, 2, 3, 4].map((i) => ({ x: 1.1, y: 6.3 + i * 1.2, w: 2, d: 0.7 }));
 
 export type World = {
   surfaces: Surface[];
@@ -255,7 +258,7 @@ export function buildWorld(road: Side): World {
       ...coreInner(c, groundHeight),
       ...lift(coreWalls(c, 2.6), ROOF),
       ...lift(coreInner(c, 2.6), ROOF),
-      ...lift([{ ...placeInCore(c, { x: 1.2, y: 15.65, w: 1.2, d: 0.1 }), z: 0, h: 1.1 }], ROOF),
+      ...lift([{ ...placeInCore(c, { x: 1.2, y: 16.35, w: 1.2, d: 0.1 }), z: 0, h: 1.1 }], ROOF),
     ]),
     ...pillars(groundHeight),
     ...lift(pillars(LANTERN.deck), ROOF),
@@ -271,9 +274,9 @@ export function buildWorld(road: Side): World {
 }
 
 /** The tanks stand on the side A pillar line, clear of both stair cores. */
-export const ROOF_TANKS: Rect = { x: 0.3, y: 7.2, w: 1.4, d: 2.8 };
+export const ROOF_TANKS: Rect = { x: 0.3, y: 7.9, w: 1.4, d: 2.8 };
 /** A small tank on a stand beside the lantern, high enough to feed its clay tubes. */
-export const HEAD_TANK: Rect = { x: 3.8, y: 9.1, w: 0.5, d: 0.8 };
+export const HEAD_TANK: Rect = { x: 3.8, y: 9.8, w: 0.5, d: 0.8 };
 
 const inset = (r: Rect, k: number): Rect => ({ x: r.x + k, y: r.y + k, w: r.w - 2 * k, d: r.d - 2 * k });
 

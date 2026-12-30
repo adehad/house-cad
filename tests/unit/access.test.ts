@@ -1,6 +1,15 @@
 import { expect, test } from "bun:test";
 import { TURNING_RADIUS, bestView, inDoorSwing, reachable, turningCircles } from "../../src/audit.ts";
-import { WALKER, WHEELCHAIR, buildWorld, move, type Body, type Mover } from "../../src/nav.ts";
+import {
+  CLIMBS,
+  FLIGHT_STEPS,
+  WALKER,
+  WHEELCHAIR,
+  buildWorld,
+  move,
+  type Body,
+  type Mover,
+} from "../../src/nav.ts";
 import { HOUSE, laneEntries } from "../../src/outside.ts";
 import {
   CORES,
@@ -15,8 +24,8 @@ import {
   type Side,
 } from "../../src/plan.ts";
 
-const MENS_LOBBY = [3.9, 15] as const;
-const WOMENS_LOBBY = [9.7, 4.2] as const;
+const MENS_LOBBY = [3.9, 15.7] as const;
+const WOMENS_LOBBY = [9.7, 4.9] as const;
 const FLOORS = [0, 1] as const;
 
 test("a wheelchair reaches every room from either lift", () => {
@@ -52,17 +61,26 @@ test("stairs lead from the ground to the roof in both cores", () => {
       const p = placeInCore(core, { x, y, w: 0, d: 0 });
       return [p.x, p.y];
     };
-    const loop = [at(1.8, 15), at(1.8, 18.6), at(0.6, 18.6), at(0.6, 15)];
-    const [x, y] = at(3.9, 15);
+    const loop = [at(1.8, 15.7), at(1.8, 20), at(0.6, 20), at(0.6, 15.7)];
+    const [x, y] = at(3.9, 15.7);
     const end = walk(WALKER, "D", { x, y, z: 0.4 }, [...loop, ...loop, ...loop]);
     expect(end.z).toBeCloseTo(ROOF, 5);
   }
 });
 
+test("stairs are easy to climb", () => {
+  for (const [from, to] of CLIMBS) {
+    const rise = (to - from) / 2 / FLIGHT_STEPS;
+    const tread = CORE_PARTS.flightUp.d / FLIGHT_STEPS;
+    expect(rise).toBeLessThanOrEqual(0.18);
+    expect(tread).toBeGreaterThanOrEqual(0.25);
+  }
+});
+
 test("a wheelchair cannot take the stairs", () => {
-  const end = walk(WHEELCHAIR, "D", { x: 3.9, y: 15, z: FLATS[0] }, [
-    [1.8, 15],
-    [1.8, 18.6],
+  const end = walk(WHEELCHAIR, "D", { x: 3.9, y: 15.7, z: FLATS[0] }, [
+    [1.8, 15.7],
+    [1.8, 20],
   ]);
   expect(end.z).toBe(FLATS[0]);
 });
@@ -71,42 +89,48 @@ test("a wheelchair gets from the road into both lifts, whichever side the road i
   const { lift } = CORE_PARTS;
   const routes: Record<Side, { start: [number, number]; enter: [number, number][] }> = {
     A: {
-      start: [-4.2, 12.7],
+      start: [-4.2, 13.4],
       enter: [
-        [3.9, 12.7],
-        [6.5, 13.4],
+        [3.9, 13.4],
+        [6.5, 14.1],
       ],
     },
     B: {
       start: [2.6, -4.2],
       enter: [
-        [2.6, 4.9],
-        [4.1, 5.8],
-        [4.1, 13.4],
-        [6.5, 13.4],
+        [2.6, 5.6],
+        [4.1, 6.5],
+        [4.1, 14.1],
+        [6.5, 14.1],
       ],
     },
     C: {
-      start: [WIDTH + 4.2, 6.8],
+      start: [WIDTH + 4.2, 7.5],
       enter: [
-        [9.9, 6.8],
-        [9.9, 13],
-        [6.5, 13.4],
+        [9.9, 7.5],
+        [9.9, 13.7],
+        [6.5, 14.1],
       ],
     },
-    D: { start: [6.5, DEPTH + 4.2], enter: [[6.5, 13.4]] },
+    D: { start: [6.5, DEPTH + 4.2], enter: [[6.5, 14.1]] },
   };
   for (const road of ["A", "B", "C", "D"] as const) {
     const { start, enter } = routes[road];
     const from = { x: start[0], y: start[1], z: 0 };
-    const mens = walk(WHEELCHAIR, road, from, [...enter, [3.92, 13.4], [3.92, 15], [3.65, 15], [3.65, 16.8]]);
+    const mens = walk(WHEELCHAIR, road, from, [
+      ...enter,
+      [3.92, 14.1],
+      [3.92, 15.7],
+      [3.65, 15.7],
+      [3.65, 17.5],
+    ]);
     expect(contains(lift, mens.x, mens.y), `men's lift, road on ${road}`).toBe(true);
     const womens = walk(WHEELCHAIR, road, from, [
       ...enter,
-      [9.88, 13],
-      [9.88, 4.2],
-      [10.15, 4.2],
-      [10.15, 2.4],
+      [9.88, 13.7],
+      [9.88, 4.9],
+      [10.15, 4.9],
+      [10.15, 3.1],
     ]);
     expect(contains(placeInCore(CORES[1]!, lift), womens.x, womens.y), `women's lift, road on ${road}`).toBe(
       true,
@@ -124,7 +148,7 @@ test("no room opens with the viewer against a door", () => {
 test("a wheelchair reaches each entrance along its own side passage", () => {
   for (const { core, landing, ramp } of laneEntries("D")) {
     const x = ramp!.x + ramp!.w / 2;
-    const inside = placeInCore(core, { x: 0.6, y: 15, w: 0, d: 0 });
+    const inside = placeInCore(core, { x: 0.6, y: 15.7, w: 0, d: 0 });
     const end = walk(WHEELCHAIR, "D", { x, y: DEPTH + 2.5, z: 0 }, [
       [x, landing.y + landing.d / 2],
       [inside.x, inside.y],
@@ -137,7 +161,7 @@ test("a wheelchair gets onto the balconies and nobody gets off their ends", () =
   for (const z of FLATS)
     for (const { inside, out } of [
       { inside: [7.8, 0.7], out: -1 },
-      { inside: [7.5, 18.4], out: 1 },
+      { inside: [7.5, 19.8], out: 1 },
     ] as const) {
       const deep = out < 0 ? -0.8 : DEPTH + 0.8;
       const start = { x: inside[0], y: inside[1], z };
