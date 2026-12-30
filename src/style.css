@@ -58,6 +58,17 @@ h1 {
   font-size: 16px;
   font-weight: 600;
 }
+#stats {
+  position: fixed;
+  top: 5rem;
+  left: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--panel);
+  width: max-content;
+  white-space: pre-line;
+  pointer-events: none;
+}
 #place {
   color: var(--muted);
 }
